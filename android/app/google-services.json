@@ -1,0 +1,39 @@
+{
+  "project_info": {
+    "project_number": "306284211223",
+    "project_id": "veloura-13191",
+    "storage_bucket": "veloura-13191.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:306284211223:android:f8d2421138238f94210052",
+        "android_client_info": {
+          "package_name": "com.twinslady.twinslady_kedaton"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "306284211223-a51tn56o8b9670g1jl6glrrn16e9eim5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCmrrwB-aXOGWt0wLZ3QDCozaJQb_YfLVQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "306284211223-a51tn56o8b9670g1jl6glrrn16e9eim5.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

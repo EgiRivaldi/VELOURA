@@ -1,0 +1,226 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../../../core/theme/app_colors.dart';
+import '../../../core/widgets/empty_state.dart';
+import '../../../data/models/notification_model.dart';
+import '../auth/auth_provider.dart';
+import '../notifications/providers/notification_provider.dart';
+
+class SANotificationsPage extends ConsumerWidget {
+  const SANotificationsPage({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final notifsAsync = ref.watch(saNotificationsProvider);
+    final user = ref.watch(currentUserProvider);
+    final userId = user?.role == 'super_admin' ? user!.id : 'usr_sa_01';
+
+    return Scaffold(
+      backgroundColor: AppColors.background,
+      appBar: AppBar(
+        title: const Text('Notifikasi Super Admin'),
+        centerTitle: true,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.done_all_rounded),
+            tooltip: 'Tandai Semua Dibaca',
+            onPressed: () {
+              ref.read(notificationControllerProvider).markAllAsRead(userId);
+            },
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () async {
+          ref.invalidate(saNotificationsProvider);
+          ref.invalidate(saUnreadCountProvider);
+        },
+        child: notifsAsync.when(
+          loading: () => const Center(child: CircularProgressIndicator()),
+          error: (err, _) => Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Text('Gagal memuat notifikasi: $err'),
+            ),
+          ),
+          data: (notifications) {
+            if (notifications.isEmpty) {
+              return ListView(
+                children: const [
+                  SizedBox(height: 60),
+                  EmptyState(
+                    icon: Icons.notifications_none_rounded,
+                    title: 'Belum Ada Notifikasi Sistem',
+                    subtitle:
+                        'Aktivitas transaksi penting dan laporan penyelesaian pesanan akan muncul di sini.',
+                  ),
+                ],
+              );
+            }
+
+            return ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+              itemCount: notifications.length,
+              separatorBuilder: (context, index) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final notif = notifications[index];
+                return _SANotificationTile(
+                  notification: notif,
+                  onTap: () {
+                    if (!notif.isRead) {
+                      ref
+                          .read(notificationControllerProvider)
+                          .markAsRead(notif.idNotification, userId);
+                    }
+                    if (notif.relatedOrderId != null &&
+                        notif.relatedOrderId!.isNotEmpty) {
+                      context.push('/orders/${notif.relatedOrderId}');
+                    }
+                  },
+                );
+              },
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+class _SANotificationTile extends StatelessWidget {
+  final NotificationModel notification;
+  final VoidCallback onTap;
+
+  const _SANotificationTile({
+    required this.notification,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    IconData icon = Icons.bar_chart_rounded;
+    Color iconColor = AppColors.primary;
+
+    if (notification.type == 'payment_verified') {
+      icon = Icons.monetization_on_rounded;
+      iconColor = AppColors.success;
+    } else if (notification.type == 'order_completed') {
+      icon = Icons.task_alt_rounded;
+      iconColor = const Color(0xFF2E7D32);
+    } else if (notification.type == 'order_cancelled') {
+      icon = Icons.cancel_outlined;
+      iconColor = AppColors.error;
+    }
+
+    return Card(
+      elevation: notification.isRead ? 0.5 : 2.0,
+      color: notification.isRead
+          ? AppColors.white
+          : AppColors.lightPink.withValues(alpha: 0.25),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: BorderSide(
+          color: notification.isRead
+              ? AppColors.grey200
+              : AppColors.primary.withValues(alpha: 0.3),
+        ),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: iconColor.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: iconColor, size: 22),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            notification.title,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: notification.isRead
+                                  ? FontWeight.w600
+                                  : FontWeight.bold,
+                              color: AppColors.darkText,
+                            ),
+                          ),
+                        ),
+                        if (!notification.isRead)
+                          Container(
+                            width: 8,
+                            height: 8,
+                            decoration: const BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: AppColors.primary,
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      notification.message,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: AppColors.grey700,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Text(
+                          notification.timeAgo,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppColors.grey500,
+                          ),
+                        ),
+                        if (notification.relatedOrderId != null)
+                          const Row(
+                            children: [
+                              Text(
+                                'Detail',
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  color: AppColors.primary,
+                                  fontWeight: FontWeight.bold,
+                                ),
+                              ),
+                              Icon(
+                                Icons.chevron_right,
+                                size: 14,
+                                color: AppColors.primary,
+                              ),
+                            ],
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
