@@ -52,6 +52,7 @@ app.*.map.json
 *.env
 !*.env.example
 database/*.sql
+database/backup_*.zip
 *firebase-adminsdk*.json
 *.jks
 *.keystore
