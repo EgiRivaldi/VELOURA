@@ -36,13 +36,33 @@ class MidtransClient
             );
         }
 
-        $baseUrl = (string) config('midtrans.sandbox_base_url', 'https://api.sandbox.midtrans.com');
-        $host = strtolower((string) parse_url($baseUrl, PHP_URL_HOST));
-        if (!str_starts_with($baseUrl, 'https://') || !str_contains($host, 'sandbox.midtrans.com')) {
+        $baseUrl = trim((string) config('midtrans.sandbox_base_url', 'https://api.sandbox.midtrans.com'));
+        $parts = parse_url($baseUrl);
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $host = is_array($parts) ? strtolower((string) ($parts['host'] ?? '')) : '';
+        $port = is_array($parts) ? ($parts['port'] ?? null) : null;
+        $path = is_array($parts) ? (string) ($parts['path'] ?? '') : '';
+        $hasUserInfo = is_array($parts) && (isset($parts['user']) || isset($parts['pass']));
+        $hasQueryOrFragment = is_array($parts) && (isset($parts['query']) || isset($parts['fragment']));
+        $allowedSandboxHosts = array_map(
+            'strtolower',
+            (array) config('midtrans.allowed_sandbox_hosts', ['api.sandbox.midtrans.com'])
+        );
+
+        if (
+            !is_array($parts)
+            || $scheme !== 'https'
+            || $hasUserInfo
+            || $hasQueryOrFragment
+            || $host === ''
+            || ($port !== null && (int) $port !== 443)
+            || ($path !== '' && $path !== '/')
+            || !in_array($host, $allowedSandboxHosts, true)
+        ) {
             throw new MidtransException(
                 403,
                 'invalid_sandbox_endpoint',
-                'Endpoint Midtrans wajib menggunakan HTTPS Sandbox resmi Midtrans.'
+                'Endpoint Midtrans wajib menggunakan HTTPS exact hostname Sandbox resmi Midtrans.'
             );
         }
 
@@ -128,6 +148,14 @@ class MidtransClient
         }
 
         $httpStatus = $response->status();
+        if ($httpStatus >= 300 && $httpStatus < 400) {
+            throw new MidtransException(
+                502,
+                'gateway_redirect_blocked',
+                'Redirect pada endpoint status Midtrans ditolak demi keamanan.'
+            );
+        }
+
         $decoded = json_decode($response->body(), true);
         if (!is_array($decoded)) {
             if ($httpStatus === 404) {
@@ -394,6 +422,14 @@ class MidtransClient
 
     private function decodeMidtransJson(int $httpStatus, string $rawBody, string $operation): array
     {
+        if ($httpStatus >= 300 && $httpStatus < 400) {
+            throw new MidtransException(
+                502,
+                'gateway_redirect_blocked',
+                "Redirect pada operasi Midtrans {$operation} ditolak demi keamanan."
+            );
+        }
+
         $decoded = json_decode($rawBody, true);
         if (!is_array($decoded)) {
             throw new MidtransException(

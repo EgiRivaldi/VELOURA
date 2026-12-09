@@ -31,6 +31,11 @@ return [
     // Opsional CA bundle lokal (default mengikuti PHP curl.cainfo / system CA store; TLS selalu diverifikasi)
     'ca_bundle' => trim((string) env('MIDTRANS_CA_BUNDLE', env('FIREBASE_CA_BUNDLE', ''))),
 
+    // Allowlist exact hostname resmi Midtrans Core API Sandbox (anti-SSRF).
+    'allowed_sandbox_hosts' => [
+        'api.sandbox.midtrans.com',
+    ],
+
     // Allowlist host resmi Midtrans Sandbox untuk proxy gambar QRIS aman (anti-SSRF).
     // Hanya host Sandbox terverifikasi; domain Production tidak diizinkan pada mode Sandbox.
     'allowed_qr_hosts' => [

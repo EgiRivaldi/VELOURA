@@ -83,8 +83,8 @@ void main() {
         (tester) async {
       final testUser = const UserModel(
         id: 'usr_test',
-        name: 'Egi Rivaldi',
-        email: 'lampungnista@gmail.com',
+        name: 'Customer Test',
+        email: 'customer.test@veloura.test',
         role: 'customer',
         phone: '081234567890',
       );
@@ -108,8 +108,8 @@ void main() {
 
       expect(find.text('Edit Profil'), findsOneWidget);
       expect(find.text('Nama Lengkap'), findsOneWidget);
-      expect(find.text('Egi Rivaldi'), findsOneWidget);
-      expect(find.text('lampungnista@gmail.com'), findsOneWidget);
+      expect(find.text('Customer Test'), findsOneWidget);
+      expect(find.text('customer.test@veloura.test'), findsOneWidget);
       expect(find.text('Email Akun (Terkunci)'), findsOneWidget);
       expect(find.text('Email akun terdaftar dan tidak dapat diubah.'), findsOneWidget);
 
@@ -130,8 +130,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Ubah nama
-      final nameField = find.widgetWithText(TextFormField, 'Egi Rivaldi');
-      await tester.enterText(nameField, 'Egi Rivaldi Updated');
+      final nameField = find.widgetWithText(TextFormField, 'Customer Test');
+      await tester.enterText(nameField, 'Customer Test Updated');
 
       final saveButton = find.text('Simpan Perubahan');
       await tester.ensureVisible(saveButton);
@@ -139,10 +139,10 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 700));
 
-      expect(container.read(currentUserProvider)?.name, 'Egi Rivaldi Updated');
+      expect(container.read(currentUserProvider)?.name, 'Customer Test Updated');
       expect(container.read(currentUserProvider)?.avatarUrl, '🌸');
       // Email tetap tidak berubah
-      expect(container.read(currentUserProvider)?.email, 'lampungnista@gmail.com');
+      expect(container.read(currentUserProvider)?.email, 'customer.test@veloura.test');
     });
 
     testWidgets('EditProfileScreen picking from device gallery sets base64 avatar',

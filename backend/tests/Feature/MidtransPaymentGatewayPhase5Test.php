@@ -872,4 +872,51 @@ class MidtransPaymentGatewayPhase5Test extends TestCase
             ->assertJsonPath('data.payment.settled_at', '2026-12-09T06:52:10+00:00')
             ->assertJsonPath('data.payment.paid_at', '2026-12-09T06:52:10+00:00');
     }
+
+    public function test_sandbox_base_url_rejects_substring_spoof_userinfo_invalid_port_and_redirects(): void
+    {
+        $client = app(\App\Services\Payment\MidtransClient::class);
+
+        $invalidEndpoints = [
+            'https://sandbox.midtrans.com.attacker.test',
+            'https://evil-api.sandbox.midtrans.com.attacker.test',
+            'https://user:pass@api.sandbox.midtrans.com',
+            'https://api.sandbox.midtrans.com:8443',
+            'http://api.sandbox.midtrans.com',
+            'https://api.midtrans.com',
+            'https://api.sandbox.midtrans.com/extra?foo=bar',
+        ];
+
+        foreach ($invalidEndpoints as $badUrl) {
+            config()->set('midtrans.sandbox_base_url', $badUrl);
+            try {
+                $client->assertSandboxReady(true);
+                $this->fail("Endpoint tidak sah seharusnya ditolak: {$badUrl}");
+            } catch (\App\Services\Payment\MidtransException $e) {
+                $this->assertSame('invalid_sandbox_endpoint', $e->errorCode, "Failed for {$badUrl}");
+            }
+        }
+
+        // Exact official Sandbox host dan port 443 diterima
+        config()->set('midtrans.sandbox_base_url', 'https://api.sandbox.midtrans.com');
+        $client->assertSandboxReady(true);
+
+        config()->set('midtrans.sandbox_base_url', 'https://api.sandbox.midtrans.com:443');
+        $client->assertSandboxReady(true);
+
+        // Redirect 3xx pada Core API wajib ditolak
+        config()->set('midtrans.sandbox_base_url', 'https://api.sandbox.midtrans.com');
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/charge' => Http::response('', 302, [
+                'Location' => 'https://attacker.test/steal',
+            ]),
+        ]);
+
+        try {
+            $client->chargeQris('VLR-REDIRECT-TEST-01', 40000);
+            $this->fail('Redirect 302 seharusnya ditolak.');
+        } catch (\App\Services\Payment\MidtransException $e) {
+            $this->assertSame('gateway_redirect_blocked', $e->errorCode);
+        }
+    }
 }
