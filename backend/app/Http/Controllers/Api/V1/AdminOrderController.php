@@ -35,7 +35,7 @@ class AdminOrderController extends Controller
             ], 422);
         }
 
-        $query = Order::with(['items', 'user'])->orderByDesc('id_order');
+        $query = Order::with(['items', 'user', 'payment'])->orderByDesc('id_order');
 
         if ($request->filled('status')) {
             $query->where('order_status', (string) $request->input('status'));
@@ -53,11 +53,20 @@ class AdminOrderController extends Controller
         $perPage = (int) $request->input('per_page', self::DEFAULT_PER_PAGE);
         $orders = $query->paginate($perPage);
 
-        // Hanya pesanan dengan payment_status = 'paid' yang boleh dihitung sebagai pendapatan terverifikasi
-        $verifiedRevenue = (int) Order::where('payment_status', Order::PAYMENT_PAID)->sum('grand_total');
-        $paidOrdersCount = Order::where('payment_status', Order::PAYMENT_PAID)->count();
+        // Isolasi Sandbox vs Production:
+        // Transaksi Sandbox TIDAK BOLEH dihitung sebagai pendapatan nyata (verified_revenue).
+        $sandboxPaidQuery = Order::where('payment_status', Order::PAYMENT_PAID)
+            ->whereHas('payments', fn ($pq) => $pq->where('gateway_environment', 'sandbox'));
+        $sandboxSettledRevenue = (int) (clone $sandboxPaidQuery)->sum('grand_total');
+        $sandboxSettledCount = (clone $sandboxPaidQuery)->count();
+
+        $productionPaidQuery = Order::where('payment_status', Order::PAYMENT_PAID)
+            ->whereDoesntHave('payments', fn ($pq) => $pq->where('gateway_environment', 'sandbox'));
+        $verifiedRevenue = (int) (clone $productionPaidQuery)->sum('grand_total');
+        $paidOrdersCount = (clone $productionPaidQuery)->count();
+
         $pendingPaymentCount = Order::where('order_status', Order::STATUS_PENDING_PAYMENT)->count();
-        $processingCount = Order::where('order_status', Order::STATUS_PROCESSING)->count();
+        $processingCount = Order::whereIn('order_status', [Order::STATUS_PAID, Order::STATUS_PROCESSING])->count();
         $readyPickupCount = Order::where('order_status', Order::STATUS_READY_PICKUP)->count();
         $completedCount = Order::where('order_status', Order::STATUS_COMPLETED)->count();
         $cancelledOrExpiredCount = Order::whereIn('order_status', [
@@ -82,6 +91,8 @@ class AdminOrderController extends Controller
                 'completed_count' => $completedCount,
                 'cancelled_or_expired_count' => $cancelledOrExpiredCount,
                 'verified_revenue' => $verifiedRevenue,
+                'sandbox_settled_count' => $sandboxSettledCount,
+                'sandbox_settled_revenue' => $sandboxSettledRevenue,
             ],
             'meta' => [
                 'current_page' => $orders->currentPage(),

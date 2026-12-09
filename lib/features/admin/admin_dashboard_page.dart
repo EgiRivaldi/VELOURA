@@ -153,12 +153,23 @@ class AdminDashboardPage extends ConsumerWidget {
                                   ),
                                   const SizedBox(height: 2),
                                   Text(
-                                    'Hari ini: ${stats.formattedUangMasukHariIni} • ${stats.jumlahTransaksiMasuk} transaksi lunas',
+                                    'Hari ini: ${stats.formattedUangMasukHariIni} • ${stats.jumlahTransaksiMasuk} transaksi lunas (Production)',
                                     style: const TextStyle(
                                       fontSize: 11,
                                       color: AppColors.grey700,
                                     ),
                                   ),
+                                  if (stats.sandboxSettledCount > 0) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Sandbox Simulator: ${stats.sandboxSettledCount} transaksi (${stats.formattedSandboxRevenue}) - Bukan uang nyata',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFE65100),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

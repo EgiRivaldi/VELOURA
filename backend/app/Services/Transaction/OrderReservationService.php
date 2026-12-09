@@ -5,9 +5,12 @@ namespace App\Services\Transaction;
 use App\Models\Cart;
 use App\Models\Order;
 use App\Models\OrderItem;
+use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Payment\MidtransException;
+use App\Services\Payment\PaymentService;
 use Carbon\CarbonInterface;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -414,6 +417,32 @@ class OrderReservationService
      */
     public function cancelOrder(int $orderId, User $actor, string $reason = 'Dibatalkan oleh pelanggan'): array
     {
+        // Jika pesanan sudah memiliki payment attempt Midtrans, wajib verifikasi & batalkan lewat gateway terlebih dahulu
+        $preOrder = Order::find($orderId);
+        if (!$preOrder) {
+            throw new CheckoutDomainException(404, 'order_not_found', 'Pesanan tidak ditemukan.');
+        }
+        if ((int) $preOrder->id_user !== (int) $actor->id_user) {
+            throw new CheckoutDomainException(
+                403,
+                'forbidden_order_access',
+                'Anda tidak memiliki akses untuk membatalkan pesanan milik akun lain.'
+            );
+        }
+
+        $hasExternalPayment = Payment::where('id_order', $orderId)->exists();
+        if ($hasExternalPayment && $preOrder->order_status === Order::STATUS_PENDING_PAYMENT) {
+            try {
+                app(PaymentService::class)->cancelOrderWithMidtransCheck($preOrder, $actor, $reason);
+            } catch (MidtransException $e) {
+                throw new CheckoutDomainException(
+                    $e->httpStatus,
+                    $e->errorCode,
+                    'Tidak dapat memverifikasi atau membatalkan transaksi pada Midtrans. Reservasi tetap dipertahankan demi keamanan.'
+                );
+            }
+        }
+
         return DB::transaction(function () use ($orderId, $actor, $reason) {
             $order = Order::where('id_order', $orderId)
                 ->lockForUpdate()
@@ -475,7 +504,7 @@ class OrderReservationService
         $now = $referenceTime ?? now();
 
         $dueIds = Order::where('order_status', Order::STATUS_PENDING_PAYMENT)
-            ->where('payment_status', Order::PAYMENT_UNPAID)
+            ->whereIn('payment_status', [Order::PAYMENT_UNPAID, Order::PAYMENT_PENDING])
             ->where('reservation_status', Order::RESERVATION_RESERVED)
             ->whereNotNull('reservation_expires_at')
             ->where('reservation_expires_at', '<=', $now)
@@ -486,6 +515,15 @@ class OrderReservationService
         $expiredCount = 0;
 
         foreach ($dueIds as $orderId) {
+            // Jika sudah memiliki payment attempt Midtrans, DILARANG melepas reservasi lokal tanpa verifikasi Midtrans
+            if (Payment::where('id_order', $orderId)->exists()) {
+                $orderModel = Order::find($orderId);
+                if ($orderModel && app(PaymentService::class)->expireOrderWithMidtransCheck($orderModel, $now)) {
+                    $expiredCount++;
+                }
+                continue;
+            }
+
             $didExpire = DB::transaction(function () use ($orderId, $now) {
                 $order = Order::where('id_order', $orderId)
                     ->lockForUpdate()

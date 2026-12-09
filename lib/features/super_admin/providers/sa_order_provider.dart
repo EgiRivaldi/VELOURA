@@ -11,6 +11,8 @@ class SADashboardStats {
   final int siapDiambil;
   final int pesananSelesai;
   final int totalNominalTerverifikasi;
+  final int sandboxSettledCount;
+  final int sandboxSettledRevenue;
 
   const SADashboardStats({
     required this.totalPesanan,
@@ -19,10 +21,12 @@ class SADashboardStats {
     required this.siapDiambil,
     required this.pesananSelesai,
     required this.totalNominalTerverifikasi,
+    this.sandboxSettledCount = 0,
+    this.sandboxSettledRevenue = 0,
   });
 
-  String get formattedRevenue {
-    final str = totalNominalTerverifikasi.toString();
+  String _formatRupiah(int amount) {
+    final str = amount.toString();
     final buffer = StringBuffer();
     int count = 0;
     for (int i = str.length - 1; i >= 0; i--) {
@@ -34,6 +38,9 @@ class SADashboardStats {
     }
     return 'Rp ${buffer.toString().split('').reversed.join()}';
   }
+
+  String get formattedRevenue => _formatRupiah(totalNominalTerverifikasi);
+  String get formattedSandboxRevenue => _formatRupiah(sandboxSettledRevenue);
 }
 
 final saDashboardStatsProvider = FutureProvider<SADashboardStats>((ref) async {
@@ -60,6 +67,8 @@ final saDashboardStatsProvider = FutureProvider<SADashboardStats>((ref) async {
       siapDiambil: s.readyPickupCount,
       pesananSelesai: s.completedCount,
       totalNominalTerverifikasi: s.verifiedRevenue,
+      sandboxSettledCount: s.sandboxSettledCount,
+      sandboxSettledRevenue: s.sandboxSettledRevenue,
     );
   }
 

@@ -1,4 +1,5 @@
 import 'cart_item_model.dart';
+import 'gateway_payment_model.dart';
 
 enum OrderStatus {
   menungguPembayaran,
@@ -226,6 +227,8 @@ class OrderModel {
   final bool paymentGatewayReady;
   final String? paymentNotice;
   final bool canCancel;
+  final bool isSandbox;
+  final GatewayPaymentModel? gatewayPayment;
   final List<OrderItemModel> items;
 
   const OrderModel({
@@ -257,6 +260,8 @@ class OrderModel {
     this.paymentGatewayReady = false,
     this.paymentNotice,
     this.canCancel = false,
+    this.isSandbox = false,
+    this.gatewayPayment,
     this.items = const [],
   });
 
@@ -472,6 +477,10 @@ class OrderModel {
                   map['order_status']?.toString() ?? map['status']?.toString()) ==
               OrderStatus.menungguPembayaran &&
               (map['payment_status']?.toString() ?? 'unpaid') != 'paid'),
+      isSandbox: map['is_sandbox'] == true || map['is_sandbox'] == 1,
+      gatewayPayment: map['payment'] is Map<String, dynamic>
+          ? GatewayPaymentModel.fromMap(map['payment'] as Map<String, dynamic>)
+          : null,
       items: itemsList,
     );
   }

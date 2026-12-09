@@ -78,6 +78,8 @@ class AdminDashboardStats {
   final int totalPenjualanTerverifikasi;
   final int jumlahTransaksiMasuk;
   final int uangMasukHariIni;
+  final int sandboxSettledCount;
+  final int sandboxSettledRevenue;
 
   const AdminDashboardStats({
     required this.totalOrders,
@@ -89,6 +91,8 @@ class AdminDashboardStats {
     required this.totalPenjualanTerverifikasi,
     this.jumlahTransaksiMasuk = 0,
     this.uangMasukHariIni = 0,
+    this.sandboxSettledCount = 0,
+    this.sandboxSettledRevenue = 0,
   });
 
   String _formatRupiah(int amount) {
@@ -107,6 +111,7 @@ class AdminDashboardStats {
 
   String get formattedPenjualan => _formatRupiah(totalPenjualanTerverifikasi);
   String get formattedUangMasukHariIni => _formatRupiah(uangMasukHariIni);
+  String get formattedSandboxRevenue => _formatRupiah(sandboxSettledRevenue);
 }
 
 final adminIncomingPaymentsProvider =
@@ -164,6 +169,8 @@ final adminDashboardStatsProvider =
       totalPenjualanTerverifikasi: s.verifiedRevenue,
       jumlahTransaksiMasuk: s.paidOrdersCount,
       uangMasukHariIni: 0,
+      sandboxSettledCount: s.sandboxSettledCount,
+      sandboxSettledRevenue: s.sandboxSettledRevenue,
     );
   }
 

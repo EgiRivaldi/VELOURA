@@ -21,3 +21,7 @@ Artisan::command('inspire', function () {
 Schedule::command('veloura:expire-orders')
     ->everyFiveMinutes()
     ->withoutOverlapping();
+
+Schedule::command('veloura:reconcile-payments')
+    ->everyFiveMinutes()
+    ->withoutOverlapping();

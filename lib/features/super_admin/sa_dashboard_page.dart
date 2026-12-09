@@ -147,7 +147,7 @@ class SADashboardPage extends ConsumerWidget {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   const Text(
-                                    'Total Pembayaran Terverifikasi (Demo)',
+                                    'Total Pembayaran Terverifikasi (Production)',
                                     style: TextStyle(
                                       fontSize: 12,
                                       color: AppColors.grey700,
@@ -163,12 +163,23 @@ class SADashboardPage extends ConsumerWidget {
                                     ),
                                   ),
                                   Text(
-                                    '${stats.pembayaranBerhasil} transaksi terkonfirmasi (Simulasi)',
+                                    '${stats.pembayaranBerhasil} transaksi Production terkonfirmasi',
                                     style: const TextStyle(
                                       fontSize: 11,
                                       color: AppColors.grey500,
                                     ),
                                   ),
+                                  if (stats.sandboxSettledCount > 0) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Sandbox Simulator: ${stats.sandboxSettledCount} transaksi (${stats.formattedSandboxRevenue}) - Tidak masuk pendapatan nyata',
+                                      style: const TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: Color(0xFFE65100),
+                                      ),
+                                    ),
+                                  ],
                                 ],
                               ),
                             ),

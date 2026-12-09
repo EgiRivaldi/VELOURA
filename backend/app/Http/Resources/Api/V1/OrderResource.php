@@ -20,7 +20,9 @@ class OrderResource extends JsonResource
             ? ($storeInfo['name'] . ', ' . $storeInfo['address'])
             : $storeInfo['status_message'];
 
-        $paymentGatewayReady = (bool) config('veloura.payment_gateway.qris_enabled', false);
+        $paymentGatewayReady = config('midtrans.enabled') === true
+            && config('midtrans.is_production') !== true;
+        $latestPayment = $this->relationLoaded('payment') ? $this->payment : null;
 
         return [
             'id_order' => (int) $this->id_order,
@@ -51,9 +53,12 @@ class OrderResource extends JsonResource
             'store_location' => $storeLocation,
             'store_info' => $storeInfo,
             'payment_gateway_ready' => $paymentGatewayReady,
+            'gateway_environment' => $latestPayment?->gateway_environment ?? 'sandbox',
+            'is_sandbox' => ($latestPayment?->gateway_environment ?? 'sandbox') !== 'production',
+            'payment' => $latestPayment ? (new PaymentResource($latestPayment))->resolve($request) : null,
             'payment_notice' => $paymentGatewayReady
-                ? null
-                : 'Pesanan tersimpan. Layanan pembayaran QRIS sedang dalam tahap integrasi.',
+                ? 'Mode Midtrans Sandbox aktif. Gunakan Midtrans Payment Simulator, bukan uang sungguhan.'
+                : 'Pesanan tersimpan. Layanan pembayaran QRIS Midtrans Sandbox belum diaktifkan (MIDTRANS_ENABLED=false).',
             'can_cancel' => $this->order_status === Order::STATUS_PENDING_PAYMENT
                 && $this->payment_status !== Order::PAYMENT_PAID,
             'items' => $items->map(function ($item) use ($request) {

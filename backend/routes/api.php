@@ -8,7 +8,9 @@ use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\MidtransWebhookController;
 use App\Http\Controllers\Api\V1\OrderController;
+use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductMediaController;
 use App\Http\Controllers\Api\V1\WishlistController;
@@ -80,7 +82,23 @@ Route::prefix('v1')->group(function () {
         Route::get('/orders', [OrderController::class, 'index']);
         Route::get('/orders/{id}', [OrderController::class, 'show']);
         Route::post('/orders/{id}/cancel', [OrderController::class, 'cancel']);
+
+        // Pembuatan Pembayaran QRIS Midtrans Sandbox (rate-limited)
+        Route::post('/orders/{id}/payment', [PaymentController::class, 'store'])
+            ->middleware('throttle:15,1');
     });
+
+    // Status Pembayaran, Polling & Proxy Gambar QRIS (Customer pemilik atau Admin/Super Admin)
+    Route::middleware(['auth:sanctum', 'active'])->group(function () {
+        Route::get('/orders/{id}/payment', [PaymentController::class, 'show']);
+        Route::post('/orders/{id}/payment/refresh', [PaymentController::class, 'refresh'])
+            ->middleware('throttle:20,1');
+        Route::get('/orders/{id}/payment/qr', [PaymentController::class, 'qrImage']);
+    });
+
+    // Webhook HTTP Notification Midtrans (verifikasi SHA-512 Signature Secret Key + GET Status server-side)
+    Route::post('/payments/midtrans/notification', [MidtransWebhookController::class, 'notify'])
+        ->middleware('throttle:60,1');
 
     // ----------------------------------------------------------------------
     // 4. ADMIN TOKO & SUPER ADMIN — PRODUK, KATEGORI, INVENTORI & VISIBILITAS PESANAN

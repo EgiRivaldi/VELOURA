@@ -40,7 +40,7 @@ class OrderController extends Controller
             ], 422);
         }
 
-        $query = Order::with(['items', 'user'])
+        $query = Order::with(['items', 'user', 'payment'])
             ->where('id_user', $request->user()->id_user)
             ->orderByDesc('id_order');
 

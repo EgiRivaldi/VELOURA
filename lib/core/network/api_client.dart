@@ -110,6 +110,43 @@ class ApiClient {
     return _sendRequest(method: 'GET', path: path);
   }
 
+  /// Mengunduh respons biner terautentikasi (mis. gambar QRIS dari proxy Laravel).
+  Future<Uint8List> getBytes(String path) async {
+    final uri = Uri.parse(ApiConfig.endpoint(path));
+    final headers = <String, String>{
+      'Accept': 'image/png,image/jpeg,image/webp,*/*',
+      'X-Requested-With': 'XMLHttpRequest',
+    };
+
+    if (!kIsWeb && _inMemoryBearerToken != null) {
+      headers['Authorization'] = 'Bearer $_inMemoryBearerToken';
+    }
+
+    http.Response response;
+    try {
+      response = await _client.get(uri, headers: headers).timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'timeout',
+        message: 'Waktu mengunduh gambar QRIS habis. Silakan coba lagi.',
+      );
+    } catch (_) {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'network_error',
+        message: 'Gagal mengunduh gambar QRIS dari server VELOURA.',
+      );
+    }
+
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return response.bodyBytes;
+    }
+
+    final parsed = _parseJsonBody(response.body);
+    throw _buildApiException(response.statusCode, parsed);
+  }
+
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,

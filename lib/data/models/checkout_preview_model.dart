@@ -99,6 +99,8 @@ class AdminOrdersSummary {
   final int completedCount;
   final int cancelledOrExpiredCount;
   final int verifiedRevenue;
+  final int sandboxSettledCount;
+  final int sandboxSettledRevenue;
 
   const AdminOrdersSummary({
     this.totalOrders = 0,
@@ -109,6 +111,8 @@ class AdminOrdersSummary {
     this.completedCount = 0,
     this.cancelledOrExpiredCount = 0,
     this.verifiedRevenue = 0,
+    this.sandboxSettledCount = 0,
+    this.sandboxSettledRevenue = 0,
   });
 
   factory AdminOrdersSummary.fromMap(Map<String, dynamic> map) {
@@ -122,6 +126,9 @@ class AdminOrdersSummary {
       cancelledOrExpiredCount:
           (map['cancelled_or_expired_count'] as num?)?.toInt() ?? 0,
       verifiedRevenue: (map['verified_revenue'] as num?)?.toInt() ?? 0,
+      sandboxSettledCount: (map['sandbox_settled_count'] as num?)?.toInt() ?? 0,
+      sandboxSettledRevenue:
+          (map['sandbox_settled_revenue'] as num?)?.toInt() ?? 0,
     );
   }
 }

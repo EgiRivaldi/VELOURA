@@ -18,10 +18,12 @@ return [
         'hours' => env('VELOURA_STORE_HOURS', ''),
     ],
 
-    // Status integrasi payment gateway (Phase 4: belum aktif; diaktifkan pada Phase 5 Midtrans Core API QRIS)
+    // Status integrasi payment gateway (diatur melalui MIDTRANS_ENABLED pada .env)
     'payment_gateway' => [
         'provider' => env('VELOURA_PAYMENT_PROVIDER', 'midtrans'),
-        'environment' => env('VELOURA_PAYMENT_ENV', 'sandbox'),
-        'qris_enabled' => (bool) env('VELOURA_MIDTRANS_QRIS_ENABLED', false),
+        'environment' => filter_var(env('MIDTRANS_IS_PRODUCTION', false), FILTER_VALIDATE_BOOLEAN)
+            ? 'production'
+            : 'sandbox',
+        'qris_enabled' => filter_var(env('MIDTRANS_ENABLED', false), FILTER_VALIDATE_BOOLEAN),
     ],
 ];
