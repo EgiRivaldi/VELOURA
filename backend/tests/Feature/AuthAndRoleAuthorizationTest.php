@@ -177,4 +177,39 @@ class AuthAndRoleAuthorizationTest extends TestCase
         $this->withToken($superAdminToken)->getJson('/api/v1/admin/ping')->assertOk();
         $this->withToken($superAdminToken)->getJson('/api/v1/super-admin/ping')->assertOk();
     }
+
+    public function test_expired_sanctum_token_is_rejected_with_401(): void
+    {
+        $user = User::create([
+            'full_name' => 'Expired Token Test',
+            'email' => 'expired.token@veloura.test',
+            'password' => Hash::make('Pass1234!'),
+            'role' => 'customer',
+            'auth_provider' => 'manual',
+            'created_at' => now(),
+        ]);
+
+        $expiredToken = $user->createToken('expired_test', ['role:customer'], now()->subMinute())->plainTextToken;
+
+        $this->withToken($expiredToken)
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(401)
+            ->assertJson(['success' => false]);
+    }
+
+    public function test_auth_login_endpoint_enforces_rate_limiting(): void
+    {
+        $payload = [
+            'email' => 'ratelimit.test@veloura.test',
+            'password' => 'WrongPass123!',
+        ];
+
+        for ($i = 0; $i < 10; $i++) {
+            $this->postJson('/api/v1/auth/login', $payload)->assertStatus(401);
+        }
+
+        $this->postJson('/api/v1/auth/login', $payload)
+            ->assertStatus(429)
+            ->assertJson(['success' => false]);
+    }
 }

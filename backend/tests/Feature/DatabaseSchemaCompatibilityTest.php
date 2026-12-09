@@ -99,5 +99,6 @@ class DatabaseSchemaCompatibilityTest extends TestCase
         $this->assertTrue(Schema::hasColumns('carts', ['id_cart', 'id_product', 'id_variant']));
         $this->assertTrue(Schema::hasColumns('order_items', ['id_order_item', 'id_product', 'id_variant']));
         $this->assertTrue(Schema::hasColumns('notifications', ['id_notification', 'type', 'related_order_id', 'event_key']));
+        $this->assertTrue(Schema::hasColumns('personal_access_tokens', ['id', 'tokenable_type', 'tokenable_id', 'token', 'last_used_at', 'expires_at']));
     }
 }
