@@ -3,6 +3,8 @@
 namespace App\Http\Resources\Api\V1;
 
 use App\Models\Order;
+use App\Models\Payment;
+use App\Services\Fulfillment\PickupCodeService;
 use App\Services\Transaction\OrderReservationService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -12,8 +14,25 @@ class OrderResource extends JsonResource
     public function toArray(Request $request): array
     {
         $items = $this->relationLoaded('items') ? $this->items : collect();
-        $canShowPickupCode = $this->payment_status === Order::PAYMENT_PAID
-            && in_array($this->order_status, [Order::STATUS_READY_PICKUP, Order::STATUS_COMPLETED], true);
+        $viewer = $request->user();
+        $isOwner = $viewer !== null && (int) $viewer->id_user === (int) $this->id_user;
+
+        // Pickup Code hanya diungkapkan kepada Customer pemilik pesanan ketika status Siap Diambil & belum digunakan.
+        $isRedeemed = $this->pickup_code_redeemed_at !== null || $this->order_status === Order::STATUS_COMPLETED;
+        $canShowPickupCode = $isOwner
+            && $this->payment_status === Order::PAYMENT_PAID
+            && $this->order_status === Order::STATUS_READY_PICKUP
+            && !$isRedeemed;
+
+        $decryptedPickupCode = null;
+        if ($canShowPickupCode) {
+            if (!empty($this->pickup_code_encrypted)) {
+                $decryptedPickupCode = app(PickupCodeService::class)->decrypt((string) $this->pickup_code_encrypted);
+            } elseif (!empty($this->pickup_code)) {
+                // Kompatibilitas kode historis TWL
+                $decryptedPickupCode = (string) $this->pickup_code;
+            }
+        }
 
         $storeInfo = app(OrderReservationService::class)->storeInfoPayload();
         $storeLocation = $storeInfo['is_configured']
@@ -23,6 +42,21 @@ class OrderResource extends JsonResource
         $paymentGatewayReady = config('midtrans.enabled') === true
             && config('midtrans.is_production') !== true;
         $latestPayment = $this->relationLoaded('payment') ? $this->payment : null;
+
+        $canMarkReady = in_array($this->order_status, [Order::STATUS_PAID, Order::STATUS_PROCESSING], true)
+            && $this->payment_status === Order::PAYMENT_PAID
+            && $this->reservation_status === Order::RESERVATION_COMMITTED
+            && $latestPayment !== null
+            && $latestPayment->attempt_status === Payment::ATTEMPT_SETTLED
+            && $latestPayment->inventory_committed_at !== null
+            && $latestPayment->reconciliation_status !== Payment::RECONCILE_REQUIRED;
+
+        $handledByName = null;
+        if ($this->relationLoaded('handedOverByAdmin') && $this->handedOverByAdmin !== null) {
+            $handledByName = (string) $this->handedOverByAdmin->full_name;
+        } elseif ($this->relationLoaded('admin') && $this->admin !== null) {
+            $handledByName = (string) $this->admin->full_name;
+        }
 
         return [
             'id_order' => (int) $this->id_order,
@@ -40,16 +74,23 @@ class OrderResource extends JsonResource
             'order_status' => (string) $this->order_status,
             'payment_status' => (string) ($this->payment_status ?? Order::PAYMENT_UNPAID),
             'reservation_status' => (string) ($this->reservation_status ?? Order::RESERVATION_RESERVED),
-            'reservation_expires_at' => $this->reservation_expires_at?->toIso8601String(),
-            'pickup_code' => $canShowPickupCode ? $this->pickup_code : null,
+            'reservation_expires_at' => $this->reservation_expires_at?->copy()->utc()->toIso8601String(),
+            'pickup_code' => $decryptedPickupCode,
+            'pickup_code_issued_at' => $this->pickup_code_issued_at?->copy()->utc()->toIso8601String(),
+            'pickup_code_redeemed' => $isRedeemed,
+            'pickup_code_redeemed_at' => $this->pickup_code_redeemed_at?->copy()->utc()->toIso8601String(),
             'handled_by_admin' => $this->handled_by_admin !== null ? (int) $this->handled_by_admin : null,
+            'handled_by_admin_name' => $handledByName,
+            'prepared_by_admin' => $this->prepared_by_admin !== null ? (int) $this->prepared_by_admin : null,
+            'handed_over_by_admin' => $this->handed_over_by_admin !== null ? (int) $this->handed_over_by_admin : null,
+            'can_mark_ready' => $canMarkReady,
             'notes' => (string) ($this->notes ?? ''),
             'cancel_reason' => $this->cancel_reason,
-            'order_date' => $this->order_date?->toIso8601String(),
-            'ready_at' => $this->ready_at?->toIso8601String(),
-            'picked_up_at' => $this->picked_up_at?->toIso8601String(),
-            'cancelled_at' => $this->cancelled_at?->toIso8601String(),
-            'expired_at' => $this->expired_at?->toIso8601String(),
+            'order_date' => $this->order_date?->copy()->utc()->toIso8601String(),
+            'ready_at' => $this->ready_at?->copy()->utc()->toIso8601String(),
+            'picked_up_at' => $this->picked_up_at?->copy()->utc()->toIso8601String(),
+            'cancelled_at' => $this->cancelled_at?->copy()->utc()->toIso8601String(),
+            'expired_at' => $this->expired_at?->copy()->utc()->toIso8601String(),
             'store_location' => $storeLocation,
             'store_info' => $storeInfo,
             'payment_gateway_ready' => $paymentGatewayReady,

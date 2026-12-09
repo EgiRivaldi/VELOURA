@@ -43,11 +43,17 @@ class Order extends Model
         'admin_fee',
         'grand_total',
         'pickup_code',
+        'pickup_code_hash',
+        'pickup_code_encrypted',
+        'pickup_code_issued_at',
+        'pickup_code_redeemed_at',
         'order_status',
         'payment_status',
         'reservation_status',
         'reservation_expires_at',
         'handled_by_admin',
+        'prepared_by_admin',
+        'handed_over_by_admin',
         'order_date',
         'ready_at',
         'picked_up_at',
@@ -66,9 +72,13 @@ class Order extends Model
         'admin_fee' => 'integer',
         'grand_total' => 'integer',
         'handled_by_admin' => 'integer',
+        'prepared_by_admin' => 'integer',
+        'handed_over_by_admin' => 'integer',
         'order_date' => 'datetime',
         'ready_at' => 'datetime',
         'picked_up_at' => 'datetime',
+        'pickup_code_issued_at' => 'datetime',
+        'pickup_code_redeemed_at' => 'datetime',
         'reservation_expires_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'expired_at' => 'datetime',
@@ -82,6 +92,21 @@ class Order extends Model
     public function admin(): BelongsTo
     {
         return $this->belongsTo(User::class, 'handled_by_admin', 'id_user');
+    }
+
+    public function preparedByAdmin(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'prepared_by_admin', 'id_user');
+    }
+
+    public function handedOverByAdmin(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'handed_over_by_admin', 'id_user');
+    }
+
+    public function fulfillmentEvents(): HasMany
+    {
+        return $this->hasMany(OrderFulfillmentEvent::class, 'id_order', 'id_order');
     }
 
     public function items(): HasMany

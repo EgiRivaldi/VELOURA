@@ -9,6 +9,7 @@ use App\Models\Payment;
 use App\Models\PaymentMethod;
 use App\Models\ProductVariant;
 use App\Models\User;
+use App\Services\Notification\NotificationService;
 use App\Services\Payment\MidtransException;
 use App\Services\Payment\PaymentService;
 use Carbon\CarbonInterface;
@@ -184,7 +185,7 @@ class OrderReservationService
         );
 
         try {
-            return DB::transaction(function () use (
+            $result = DB::transaction(function () use (
                 $user,
                 $cleanKey,
                 $fingerprint,
@@ -391,6 +392,12 @@ class OrderReservationService
                 $order->load(['items', 'user', 'payment']);
                 return ['order' => $order, 'replayed' => false];
             }, 3);
+
+            if ($result['replayed'] === false) {
+                app(NotificationService::class)->notifyOrderCreated($result['order']);
+            }
+
+            return $result;
         } catch (UniqueConstraintViolationException) {
             // Tangani race condition duplikasi idempotency_key secara aman
             $existing = Order::where('id_user', $user->id_user)
@@ -443,7 +450,7 @@ class OrderReservationService
             }
         }
 
-        return DB::transaction(function () use ($orderId, $actor, $reason) {
+        $cancelResult = DB::transaction(function () use ($orderId, $actor, $reason) {
             $order = Order::where('id_order', $orderId)
                 ->lockForUpdate()
                 ->first();
@@ -493,6 +500,12 @@ class OrderReservationService
             $order->refresh()->load(['items', 'user', 'payment']);
             return ['order' => $order, 'already_cancelled' => false];
         });
+
+        if ($cancelResult['already_cancelled'] === false) {
+            app(NotificationService::class)->notifyOrderCancelled($cancelResult['order']);
+        }
+
+        return $cancelResult;
     }
 
     /**
@@ -555,6 +568,10 @@ class OrderReservationService
 
             if ($didExpire) {
                 $expiredCount++;
+                $expiredOrder = Order::find($orderId);
+                if ($expiredOrder) {
+                    app(NotificationService::class)->notifyOrderExpired($expiredOrder);
+                }
             }
         }
 

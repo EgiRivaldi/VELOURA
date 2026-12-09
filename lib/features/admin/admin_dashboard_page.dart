@@ -186,12 +186,12 @@ class AdminDashboardPage extends ConsumerWidget {
                         children: [
                           _StatCard(
                             icon: Icons.pending_actions_rounded,
-                            label: 'Verifikasi Bayar',
-                            value: '${stats.menungguVerifikasi}',
+                            label: 'Menunggu Bayar',
+                            value: '${stats.pesananBaru}',
                             color: const Color(0xFFE65100),
                             onTap: () {
                               ref.read(adminOrderFilterProvider.notifier).state =
-                                  'verifikasi';
+                                  'menunggu_pembayaran';
                               ref.read(adminTabProvider.notifier).state = 2; // Orders tab
                             },
                           ),

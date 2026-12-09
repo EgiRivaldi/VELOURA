@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\V1\AdminCategoryController;
 use App\Http\Controllers\Api\V1\AdminOrderController;
+use App\Http\Controllers\Api\V1\AdminPickupController;
 use App\Http\Controllers\Api\V1\AdminProductController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CartController;
@@ -9,6 +10,7 @@ use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\MidtransWebhookController;
+use App\Http\Controllers\Api\V1\NotificationController;
 use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
@@ -88,12 +90,18 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:15,1');
     });
 
-    // Status Pembayaran, Polling & Proxy Gambar QRIS (Customer pemilik atau Admin/Super Admin)
+    // Status Pembayaran, Polling, Proxy Gambar QRIS & Notifikasi In-App (Customer / Admin / Super Admin)
     Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/orders/{id}/payment', [PaymentController::class, 'show']);
         Route::post('/orders/{id}/payment/refresh', [PaymentController::class, 'refresh'])
             ->middleware('throttle:20,1');
         Route::get('/orders/{id}/payment/qr', [PaymentController::class, 'qrImage']);
+
+        // Notifikasi In-App Persisten (Ownership-isolated per akun)
+        Route::get('/notifications', [NotificationController::class, 'index']);
+        Route::get('/notifications/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::patch('/notifications/{id}/read', [NotificationController::class, 'markRead']);
+        Route::post('/notifications/read-all', [NotificationController::class, 'markAllRead']);
     });
 
     // Webhook HTTP Notification Midtrans (verifikasi SHA-512 Signature Secret Key + GET Status server-side)
@@ -133,9 +141,17 @@ Route::prefix('v1')->group(function () {
         // Penyesuaian Stok Varian (Transaksional + Audit)
         Route::post('/variants/{id}/adjust-stock', [AdminProductController::class, 'adjustStock']);
 
-        // Visibilitas Pesanan Nyata (Read-Only pada Phase 4; pemenuhan & pickup code pada Phase 6)
+        // Pengelolaan Pesanan & Click & Collect Fulfillment (Phase 6)
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
+        Route::post('/orders/{id}/ready-for-pickup', [AdminOrderController::class, 'readyForPickup'])
+            ->middleware('throttle:30,1');
+
+        // Validasi & Konfirmasi Penyerahan Pickup Code (Rate-limited)
+        Route::post('/pickups/validate', [AdminPickupController::class, 'validateCode'])
+            ->middleware('throttle:10,1');
+        Route::post('/pickups/complete', [AdminPickupController::class, 'complete'])
+            ->middleware('throttle:15,1');
     });
 
     // ----------------------------------------------------------------------

@@ -11,20 +11,55 @@ import 'customer_profile_page.dart';
 
 final customerTabProvider = StateProvider<int>((ref) => 0);
 
-class CustomerShell extends ConsumerWidget {
+class CustomerShell extends ConsumerStatefulWidget {
   const CustomerShell({super.key});
 
-  static const _pages = [
-    CustomerHomePage(),
-    CustomerCategoriesPage(),
-    CustomerOrdersPage(),
-    CustomerNotificationsPage(),
-    CustomerProfilePage(),
-  ];
+  @override
+  ConsumerState<CustomerShell> createState() => _CustomerShellState();
+}
+
+class _CustomerShellState extends ConsumerState<CustomerShell> {
+  final Set<int> _visitedTabs = {0};
+
+  Widget _buildTab(int index) {
+    if (!_visitedTabs.contains(index)) {
+      return const SizedBox.shrink();
+    }
+    switch (index) {
+      case 0:
+        return const CustomerHomePage();
+      case 1:
+        return const CustomerCategoriesPage();
+      case 2:
+        return const CustomerOrdersPage();
+      case 3:
+        return const CustomerNotificationsPage();
+      case 4:
+        return const CustomerProfilePage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  void _onTabSelected(int index) {
+    final prev = ref.read(customerTabProvider);
+    setState(() {
+      _visitedTabs.add(index);
+    });
+    ref.read(customerTabProvider.notifier).state = index;
+
+    // Saat membuka tab Notifikasi, segarkan daftar & badge agar bebas dari error cache lama
+    if (index == 3 && prev != 3) {
+      ref.invalidate(userNotificationsProvider);
+      ref.invalidate(unreadNotificationsCountProvider);
+    }
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final currentIndex = ref.watch(customerTabProvider);
+    _visitedTabs.add(currentIndex);
+
     final unreadCountAsync = ref.watch(unreadNotificationsCountProvider);
     final unreadCount = unreadCountAsync.valueOrNull ?? 0;
 
@@ -38,11 +73,11 @@ class CustomerShell extends ConsumerWidget {
       child: Scaffold(
         body: IndexedStack(
           index: currentIndex,
-          children: _pages,
+          children: List.generate(5, _buildTab),
         ),
         bottomNavigationBar: FloatingDock(
           currentIndex: currentIndex,
-          onSelected: (i) => ref.read(customerTabProvider.notifier).state = i,
+          onSelected: _onTabSelected,
           items: [
             const DockItem(
               icon: Icons.home_outlined,

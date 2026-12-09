@@ -25,10 +25,20 @@ class CustomerNotificationsPage extends ConsumerWidget {
           IconButton(
             icon: const Icon(Icons.done_all_rounded),
             tooltip: 'Tandai Semua Dibaca',
-            onPressed: () {
-              ref
-                  .read(notificationControllerProvider)
-                  .markAllAsRead(userId);
+            onPressed: () async {
+              try {
+                await ref
+                    .read(notificationControllerProvider)
+                    .markAllAsRead(userId);
+              } catch (e) {
+                if (!context.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text('Gagal menandai notifikasi: $e'),
+                    backgroundColor: AppColors.error,
+                  ),
+                );
+              }
             },
           ),
         ],
@@ -37,18 +47,69 @@ class CustomerNotificationsPage extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(userNotificationsProvider);
           ref.invalidate(unreadNotificationsCountProvider);
+          try {
+            await ref.read(userNotificationsProvider.future);
+          } catch (_) {}
         },
         child: notifsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text('Gagal memuat notifikasi: $err'),
-            ),
+          error: (err, _) => ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(24),
+            children: [
+              const SizedBox(height: 60),
+              const Icon(
+                Icons.cloud_off_rounded,
+                size: 52,
+                color: AppColors.error,
+              ),
+              const SizedBox(height: 12),
+              const Text(
+                'Gagal Memuat Notifikasi',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkText,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '$err',
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 12,
+                  color: AppColors.grey700,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Center(
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: AppColors.primary,
+                    foregroundColor: AppColors.white,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 20,
+                      vertical: 12,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Coba Lagi'),
+                  onPressed: () {
+                    ref.invalidate(userNotificationsProvider);
+                    ref.invalidate(unreadNotificationsCountProvider);
+                  },
+                ),
+              ),
+            ],
           ),
           data: (notifications) {
             if (notifications.isEmpty) {
               return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 children: const [
                   SizedBox(height: 60),
                   EmptyState(
@@ -62,6 +123,7 @@ class CustomerNotificationsPage extends ConsumerWidget {
             }
 
             return ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               itemCount: notifications.length,
               separatorBuilder: (context, index) => const SizedBox(height: 10),

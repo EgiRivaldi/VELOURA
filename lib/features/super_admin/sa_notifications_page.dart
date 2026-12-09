@@ -35,18 +35,42 @@ class SANotificationsPage extends ConsumerWidget {
         onRefresh: () async {
           ref.invalidate(saNotificationsProvider);
           ref.invalidate(saUnreadCountProvider);
+          try {
+            await ref.read(saNotificationsProvider.future);
+          } catch (_) {}
         },
         child: notifsAsync.when(
           loading: () => const Center(child: CircularProgressIndicator()),
-          error: (err, _) => Center(
-            child: Padding(
-              padding: const EdgeInsets.all(24),
-              child: Text('Gagal memuat notifikasi: $err'),
-            ),
+          error: (err, _) => ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(24),
+            children: [
+              const SizedBox(height: 60),
+              const Icon(Icons.cloud_off_rounded,
+                  size: 52, color: AppColors.error),
+              const SizedBox(height: 12),
+              Text(
+                'Gagal memuat notifikasi: $err',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: AppColors.grey700),
+              ),
+              const SizedBox(height: 16),
+              Center(
+                child: ElevatedButton.icon(
+                  onPressed: () {
+                    ref.invalidate(saNotificationsProvider);
+                    ref.invalidate(saUnreadCountProvider);
+                  },
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Coba Lagi'),
+                ),
+              ),
+            ],
           ),
           data: (notifications) {
             if (notifications.isEmpty) {
               return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
                 children: const [
                   SizedBox(height: 60),
                   EmptyState(
@@ -60,6 +84,7 @@ class SANotificationsPage extends ConsumerWidget {
             }
 
             return ListView.separated(
+              physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
               itemCount: notifications.length,
               separatorBuilder: (context, index) => const SizedBox(height: 10),

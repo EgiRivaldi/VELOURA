@@ -14,6 +14,18 @@ class AdminOrdersPageData {
   });
 }
 
+class PickupValidationResult {
+  final OrderModel order;
+  final String confirmationToken;
+  final String normalizedCode;
+
+  const PickupValidationResult({
+    required this.order,
+    required this.confirmationToken,
+    required this.normalizedCode,
+  });
+}
+
 /// Implementasi repository pesanan & checkout nyata berbasis Laravel REST API + MariaDB.
 /// Tidak melakukan fallback ke MockOrderRepository atau simulasi pembayaran lokal.
 class ApiOrderRepository implements OrderRepository {
@@ -249,11 +261,65 @@ class ApiOrderRepository implements OrderRepository {
     String idOrder, {
     required String adminId,
   }) async {
+    final response = await apiClient.post(
+      '/admin/orders/$idOrder/ready-for-pickup',
+      body: const <String, dynamic>{},
+    );
+    final data = response['data'];
+    if (data is Map<String, dynamic>) {
+      return OrderModel.fromMap(data);
+    }
     throw const ApiException(
-      statusCode: 501,
-      code: 'fulfillment_phase6',
-      message:
-          'Pengelolaan pemenuhan pesanan dan Pickup Code akan diaktifkan pada Phase 6.',
+      statusCode: 500,
+      message: 'Respons server saat menandai pesanan Siap Diambil tidak valid.',
+    );
+  }
+
+  Future<PickupValidationResult> validatePickupCodeWithToken(
+    String pickupCode,
+  ) async {
+    final normalized = pickupCode.trim().toUpperCase();
+    final response = await apiClient.post(
+      '/admin/pickups/validate',
+      body: {'pickup_code': normalized},
+    );
+    final data = response['data'];
+    if (data is Map<String, dynamic> &&
+        data['order'] is Map<String, dynamic> &&
+        data['confirmation_token'] != null) {
+      return PickupValidationResult(
+        order: OrderModel.fromMap(data['order'] as Map<String, dynamic>),
+        confirmationToken: data['confirmation_token'].toString(),
+        normalizedCode: normalized,
+      );
+    }
+    throw const ApiException(
+      statusCode: 500,
+      message: 'Respons validasi kode pengambilan tidak valid.',
+    );
+  }
+
+  Future<OrderModel> completePickupHandover({
+    required String idOrder,
+    required String pickupCode,
+    required String confirmationToken,
+  }) async {
+    final parsedId = int.tryParse(idOrder);
+    final response = await apiClient.post(
+      '/admin/pickups/complete',
+      body: {
+        'id_order': parsedId ?? idOrder,
+        'pickup_code': pickupCode.trim().toUpperCase(),
+        'confirmation_token': confirmationToken,
+      },
+    );
+    final data = response['data'];
+    if (data is Map<String, dynamic>) {
+      return OrderModel.fromMap(data);
+    }
+    throw const ApiException(
+      statusCode: 500,
+      message: 'Respons konfirmasi penyerahan barang tidak valid.',
     );
   }
 
@@ -262,7 +328,12 @@ class ApiOrderRepository implements OrderRepository {
     String pickupCode, {
     String? actorRole,
   }) async {
-    return null;
+    try {
+      final result = await validatePickupCodeWithToken(pickupCode);
+      return result.order;
+    } on ApiException {
+      return null;
+    }
   }
 
   @override
@@ -271,10 +342,10 @@ class ApiOrderRepository implements OrderRepository {
     required String adminId,
   }) async {
     throw const ApiException(
-      statusCode: 501,
-      code: 'fulfillment_phase6',
+      statusCode: 422,
+      code: 'pickup_validation_required',
       message:
-          'Konfirmasi penyerahan barang Click & Collect akan diaktifkan pada Phase 6.',
+          'Validasi Kode Pengambilan wajib dilakukan terlebih dahulu sebelum konfirmasi penyerahan barang.',
     );
   }
 

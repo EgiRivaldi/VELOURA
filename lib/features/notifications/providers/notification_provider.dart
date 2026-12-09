@@ -1,12 +1,16 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/notification_model.dart';
 import '../../../data/models/user_model.dart';
+import '../../../data/repositories/api_notification_repository.dart';
 import '../../../data/repositories/notification_repository.dart';
 import '../../auth/auth_provider.dart';
 
+/// Repository notifikasi operasional berbasis Laravel REST API + MariaDB.
+/// Tidak melakukan fallback ke MockNotificationRepository.
 final notificationRepositoryProvider =
     Provider<NotificationRepository>((ref) {
-  return MockNotificationRepository();
+  final apiClient = ref.watch(apiClientProvider);
+  return ApiNotificationRepository(apiClient: apiClient);
 });
 
 String resolveEffectiveUserId(UserModel? user, {String defaultRole = 'customer'}) {
@@ -17,52 +21,48 @@ String resolveEffectiveUserId(UserModel? user, {String defaultRole = 'customer'}
 final userNotificationsProvider =
     FutureProvider<List<NotificationModel>>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null || user.isBackendSynced) return [];
+  if (user == null) return const [];
   final repo = ref.watch(notificationRepositoryProvider);
   return repo.getNotificationsByUser(user.id);
 });
 
 final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null || user.isBackendSynced) return 0;
+  if (user == null) return 0;
   final repo = ref.watch(notificationRepositoryProvider);
   return repo.getUnreadCount(user.id);
 });
 
-// Provider khusus Admin Notifications
+// Provider khusus Admin Notifications (terisolasi per akun Admin yang sedang login)
 final adminNotificationsProvider =
     FutureProvider<List<NotificationModel>>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null || user.isBackendSynced) return [];
+  if (user == null || (!user.isAdmin && !user.isSuperAdmin)) return const [];
   final repo = ref.watch(notificationRepositoryProvider);
-  final userId = user.role == 'admin' ? user.id : 'usr_admin_01';
-  return repo.getNotificationsByUser(userId);
+  return repo.getNotificationsByUser(user.id);
 });
 
 final adminUnreadCountProvider = FutureProvider<int>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null || user.isBackendSynced) return 0;
+  if (user == null || (!user.isAdmin && !user.isSuperAdmin)) return 0;
   final repo = ref.watch(notificationRepositoryProvider);
-  final userId = user.role == 'admin' ? user.id : 'usr_admin_01';
-  return repo.getUnreadCount(userId);
+  return repo.getUnreadCount(user.id);
 });
 
-// Provider khusus Super Admin Notifications
+// Provider khusus Super Admin Notifications (terisolasi per akun Super Admin yang sedang login)
 final saNotificationsProvider =
     FutureProvider<List<NotificationModel>>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null || user.isBackendSynced) return [];
+  if (user == null || !user.isSuperAdmin) return const [];
   final repo = ref.watch(notificationRepositoryProvider);
-  final userId = user.role == 'super_admin' ? user.id : 'usr_sa_01';
-  return repo.getNotificationsByUser(userId);
+  return repo.getNotificationsByUser(user.id);
 });
 
 final saUnreadCountProvider = FutureProvider<int>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user == null || user.isBackendSynced) return 0;
+  if (user == null || !user.isSuperAdmin) return 0;
   final repo = ref.watch(notificationRepositoryProvider);
-  final userId = user.role == 'super_admin' ? user.id : 'usr_sa_01';
-  return repo.getUnreadCount(userId);
+  return repo.getUnreadCount(user.id);
 });
 
 class NotificationController {
@@ -96,4 +96,3 @@ final notificationControllerProvider = Provider<NotificationController>((ref) {
   final repo = ref.watch(notificationRepositoryProvider);
   return NotificationController(repo, ref);
 });
-

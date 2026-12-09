@@ -191,7 +191,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
                             color: AppColors.success, size: 20),
                         const SizedBox(width: 8),
                         Text(
-                          'Diserahkan oleh kasir: ${order.handledByAdmin ?? 'Staf Toko VELOURA'}',
+                          'Diserahkan oleh kasir: ${order.handledByAdminName ?? order.handledByAdmin ?? 'Staf Toko VELOURA'}',
                           style: const TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.bold,

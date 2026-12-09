@@ -10,6 +10,7 @@ use App\Models\Product;
 use App\Models\ProductVariant;
 use App\Models\StockAdjustment;
 use App\Models\User;
+use App\Services\Notification\NotificationService;
 use App\Services\Transaction\CheckoutDomainException;
 use Carbon\Carbon;
 use Carbon\CarbonInterface;
@@ -938,6 +939,11 @@ class PaymentService
                     notes: 'Pembayaran sah tercatat namun reservasi sudah tidak aktif; stok tidak dikurangi paksa.'
                 );
 
+                app(NotificationService::class)->notifyReconciliationRequired(
+                    $order,
+                    'Settlement diterima setelah reservasi stok terlepas.'
+                );
+
                 $fresh = $payment->fresh();
                 $fresh->wasRecentlyCreated = true;
                 return $fresh;
@@ -1036,6 +1042,8 @@ class PaymentService
                 notes: "Settlement terverifikasi via {$source}; stok fisik dan reservasi berhasil di-commit tepat satu kali."
             );
 
+            app(NotificationService::class)->notifyPaymentSettled($order->fresh());
+
             return $payment->fresh();
         }, 3);
     }
@@ -1127,6 +1135,12 @@ class PaymentService
                         ? ($order->cancel_reason ?: 'Dibatalkan melalui verifikasi Midtrans')
                         : $order->cancel_reason,
                 ]);
+
+                if ($txStatus === 'expire') {
+                    app(NotificationService::class)->notifyOrderExpired($order->fresh());
+                } elseif ($txStatus === 'cancel') {
+                    app(NotificationService::class)->notifyOrderCancelled($order->fresh());
+                }
             }
 
             $this->recordEvent(

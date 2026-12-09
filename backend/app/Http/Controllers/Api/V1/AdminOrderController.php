@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api\V1;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\OrderResource;
 use App\Models\Order;
+use App\Services\Fulfillment\ClickCollectFulfillmentService;
+use App\Services\Transaction\CheckoutDomainException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -13,6 +15,11 @@ class AdminOrderController extends Controller
 {
     private const DEFAULT_PER_PAGE = 20;
     private const MAX_PER_PAGE = 50;
+
+    public function __construct(
+        private readonly ClickCollectFulfillmentService $fulfillmentService,
+    ) {
+    }
 
     /**
      * Daftar pesanan nyata untuk Admin Toko & Super Admin (read-only pada Phase 4).
@@ -35,10 +42,16 @@ class AdminOrderController extends Controller
             ], 422);
         }
 
-        $query = Order::with(['items', 'user', 'payment'])->orderByDesc('id_order');
+        $query = Order::with(['items', 'user', 'payment', 'preparedByAdmin', 'handedOverByAdmin', 'admin'])
+            ->orderByDesc('id_order');
 
         if ($request->filled('status')) {
-            $query->where('order_status', (string) $request->input('status'));
+            $status = (string) $request->input('status');
+            if ($status === Order::STATUS_PROCESSING || $status === Order::STATUS_PAID) {
+                $query->whereIn('order_status', [Order::STATUS_PAID, Order::STATUS_PROCESSING]);
+            } else {
+                $query->where('order_status', $status);
+            }
         }
 
         if ($request->filled('search')) {
@@ -115,7 +128,7 @@ class AdminOrderController extends Controller
             ], 404);
         }
 
-        $order = Order::with(['items', 'user', 'payment'])->find((int) $id);
+        $order = Order::with(['items', 'user', 'payment', 'preparedByAdmin', 'handedOverByAdmin', 'admin'])->find((int) $id);
         if (!$order) {
             return response()->json([
                 'success' => false,
@@ -128,5 +141,36 @@ class AdminOrderController extends Controller
             'message' => 'Detail pesanan admin berhasil dimuat.',
             'data' => (new OrderResource($order))->resolve($request),
         ]);
+    }
+
+    /**
+     * POST /api/v1/admin/orders/{id}/ready-for-pickup
+     * Menandai pesanan yang telah lunas & inventory-committed menjadi Siap Diambil
+     * serta menerbitkan Pickup Code aman untuk Customer pemilik pesanan.
+     */
+    public function readyForPickup(Request $request, $id): JsonResponse
+    {
+        if (!ctype_digit((string) $id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pesanan tidak ditemukan.',
+            ], 404);
+        }
+
+        try {
+            $order = $this->fulfillmentService->markReadyForPickup((int) $id, $request->user());
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Pesanan ditandai Siap Diambil dan Kode Pengambilan unik telah diterbitkan untuk pelanggan.',
+                'data' => (new OrderResource($order))->resolve($request),
+            ]);
+        } catch (CheckoutDomainException $e) {
+            return response()->json([
+                'success' => false,
+                'error_code' => $e->errorCode,
+                'message' => $e->getMessage(),
+            ], $e->statusCode);
+        }
     }
 }

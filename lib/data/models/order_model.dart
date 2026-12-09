@@ -227,6 +227,9 @@ class OrderModel {
   final bool paymentGatewayReady;
   final String? paymentNotice;
   final bool canCancel;
+  final bool canMarkReady;
+  final bool pickupCodeRedeemed;
+  final String? handledByAdminName;
   final bool isSandbox;
   final GatewayPaymentModel? gatewayPayment;
   final List<OrderItemModel> items;
@@ -260,6 +263,9 @@ class OrderModel {
     this.paymentGatewayReady = false,
     this.paymentNotice,
     this.canCancel = false,
+    this.canMarkReady = false,
+    this.pickupCodeRedeemed = false,
+    this.handledByAdminName,
     this.isSandbox = false,
     this.gatewayPayment,
     this.items = const [],
@@ -477,6 +483,10 @@ class OrderModel {
                   map['order_status']?.toString() ?? map['status']?.toString()) ==
               OrderStatus.menungguPembayaran &&
               (map['payment_status']?.toString() ?? 'unpaid') != 'paid'),
+      canMarkReady: map['can_mark_ready'] == true || map['can_mark_ready'] == 1,
+      pickupCodeRedeemed: map['pickup_code_redeemed'] == true ||
+          map['pickup_code_redeemed'] == 1,
+      handledByAdminName: map['handled_by_admin_name']?.toString(),
       isSandbox: map['is_sandbox'] == true || map['is_sandbox'] == 1,
       gatewayPayment: map['payment'] is Map<String, dynamic>
           ? GatewayPaymentModel.fromMap(map['payment'] as Map<String, dynamic>)

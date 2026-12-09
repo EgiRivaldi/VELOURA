@@ -1,4 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../data/models/order_model.dart';
 import '../../../data/repositories/api_order_repository.dart';
 import '../../auth/auth_provider.dart';
@@ -228,52 +229,119 @@ final adminDashboardStatsProvider =
 
 class AdminOrderController {
   final Ref _ref;
+  String? lastErrorMessage;
 
   AdminOrderController(this._ref);
 
   Future<bool> verifyPayment(String idOrder, {required bool approve}) async {
-    final repo = _ref.read(orderRepositoryProvider);
-    final user = _ref.read(currentUserProvider);
-    final adminId = user?.id ?? 'usr_admin_01';
-
-    try {
-      await repo.verifyPayment(idOrder, approve: approve, adminId: adminId);
-      _invalidateAll();
-      return true;
-    } catch (_) {
-      return false;
-    }
+    lastErrorMessage =
+        'Verifikasi pembayaran manual dinonaktifkan. Status pembayaran QRIS diverifikasi otomatis melalui Midtrans.';
+    return false;
   }
 
   Future<bool> markOrderReadyForPickup(String idOrder) async {
     final repo = _ref.read(orderRepositoryProvider);
     final user = _ref.read(currentUserProvider);
-    final adminId = user?.id ?? 'usr_admin_01';
+    final adminId = user?.id ?? '';
+    lastErrorMessage = null;
 
     try {
       await repo.markOrderReadyForPickup(idOrder, adminId: adminId);
       _invalidateAll();
       return true;
+    } on ApiException catch (e) {
+      lastErrorMessage = e.message;
+      return false;
     } catch (_) {
+      lastErrorMessage =
+          'Gagal menandai pesanan Siap Diambil. Periksa koneksi jaringan Anda.';
       return false;
     }
   }
 
-  Future<OrderModel?> validatePickupCode(String code) async {
+  Future<PickupValidationResult?> validatePickupCodeDetailed(
+    String code,
+  ) async {
     final repo = _ref.read(orderRepositoryProvider);
-    return repo.validatePickupCode(code);
+    lastErrorMessage = null;
+
+    if (repo is ApiOrderRepository) {
+      try {
+        return await repo.validatePickupCodeWithToken(code);
+      } on ApiException catch (e) {
+        lastErrorMessage = e.message;
+        return null;
+      } catch (_) {
+        lastErrorMessage =
+            'Gagal menghubungi server saat memvalidasi kode pengambilan.';
+        return null;
+      }
+    }
+
+    final order = await repo.validatePickupCode(code);
+    if (order == null) {
+      lastErrorMessage = 'Kode pickup tidak valid atau belum siap diambil.';
+      return null;
+    }
+    return PickupValidationResult(
+      order: order,
+      confirmationToken: 'mock_token',
+      normalizedCode: code.trim().toUpperCase(),
+    );
+  }
+
+  Future<OrderModel?> validatePickupCode(String code) async {
+    final res = await validatePickupCodeDetailed(code);
+    return res?.order;
+  }
+
+  Future<bool> completePickupHandover({
+    required String idOrder,
+    required String pickupCode,
+    required String confirmationToken,
+  }) async {
+    final repo = _ref.read(orderRepositoryProvider);
+    final user = _ref.read(currentUserProvider);
+    final adminId = user?.id ?? '';
+    lastErrorMessage = null;
+
+    try {
+      if (repo is ApiOrderRepository) {
+        await repo.completePickupHandover(
+          idOrder: idOrder,
+          pickupCode: pickupCode,
+          confirmationToken: confirmationToken,
+        );
+      } else {
+        await repo.confirmPickupHandover(idOrder, adminId: adminId);
+      }
+      _invalidateAll();
+      return true;
+    } on ApiException catch (e) {
+      lastErrorMessage = e.message;
+      return false;
+    } catch (_) {
+      lastErrorMessage =
+          'Gagal mengonfirmasi penyerahan barang. Periksa koneksi jaringan Anda.';
+      return false;
+    }
   }
 
   Future<bool> confirmPickupHandover(String idOrder) async {
     final repo = _ref.read(orderRepositoryProvider);
     final user = _ref.read(currentUserProvider);
-    final adminId = user?.id ?? 'usr_admin_01';
+    final adminId = user?.id ?? '';
+    lastErrorMessage = null;
 
     try {
       await repo.confirmPickupHandover(idOrder, adminId: adminId);
       _invalidateAll();
       return true;
+    } on ApiException catch (e) {
+      lastErrorMessage = e.message;
+      return false;
     } catch (_) {
+      lastErrorMessage = 'Gagal mengonfirmasi penyerahan barang.';
       return false;
     }
   }
