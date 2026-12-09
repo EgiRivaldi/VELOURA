@@ -4,7 +4,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:twinslady_kedaton/core/theme/app_theme.dart';
 import 'package:twinslady_kedaton/core/widgets/glass_search_bar.dart';
+import 'package:twinslady_kedaton/data/repositories/category_repository.dart';
+import 'package:twinslady_kedaton/data/repositories/product_repository.dart';
 import 'package:twinslady_kedaton/features/customer/customer_shell.dart';
+import 'package:twinslady_kedaton/features/customer/providers/product_provider.dart';
 
 void main() {
   group('Beranda GlassSearchBar & In-Place Search', () {
@@ -15,7 +18,14 @@ void main() {
         tester.view.devicePixelRatio = 2.0;
         addTearDown(tester.view.reset);
 
-        final container = ProviderContainer();
+        final container = ProviderContainer(
+          overrides: [
+            productRepositoryProvider.overrideWithValue(MockProductRepository()),
+            categoryRepositoryProvider.overrideWithValue(
+              MockCategoryRepository(),
+            ),
+          ],
+        );
         addTearDown(container.dispose);
 
         await tester.pumpWidget(
@@ -66,6 +76,14 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              productRepositoryProvider.overrideWithValue(
+                MockProductRepository(),
+              ),
+              categoryRepositoryProvider.overrideWithValue(
+                MockCategoryRepository(),
+              ),
+            ],
             child: MaterialApp(
               theme: AppTheme.lightTheme,
               home: const CustomerShell(),

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class ProductVariant extends Model
 {
@@ -25,6 +26,7 @@ class ProductVariant extends Model
     ];
 
     protected $casts = [
+        'id_product' => 'integer',
         'stock' => 'integer',
         'reserved_stock' => 'integer',
         'is_active' => 'boolean',
@@ -39,9 +41,19 @@ class ProductVariant extends Model
         return $this->belongsTo(Product::class, 'id_product', 'id_product');
     }
 
+    public function orderItems(): HasMany
+    {
+        return $this->hasMany(OrderItem::class, 'id_variant', 'id_variant');
+    }
+
+    public function stockAdjustments(): HasMany
+    {
+        return $this->hasMany(StockAdjustment::class, 'id_variant', 'id_variant')
+            ->orderByDesc('id_adjustment');
+    }
+
     public function getAvailableStockAttribute(): int
     {
-        return max(0, (int)$this->stock - (int)$this->reserved_stock);
+        return max(0, (int) $this->stock - (int) $this->reserved_stock);
     }
 }
-

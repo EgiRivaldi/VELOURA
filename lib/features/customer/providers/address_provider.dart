@@ -1,36 +1,28 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/address_model.dart';
+import '../../auth/auth_provider.dart';
 
 class AddressNotifier extends StateNotifier<List<AddressModel>> {
-  AddressNotifier()
-      : super([
-          const AddressModel(
-            idAddress: 'addr_01',
-            label: 'Rumah (Utama)',
-            receiverName: 'Egi Rivaldi',
-            phoneNumber: '081234567890',
-            fullAddress:
-                'Jl. Teuku Umar No. 88, RT 02 / RW 01, Kel. Sidodadi',
-            district: 'Kedaton',
-            city: 'Bandar Lampung',
-            postalCode: '35141',
-            isPrimary: true,
-            notes: 'Pagar warna putih, samping minimarket',
-          ),
-          const AddressModel(
-            idAddress: 'addr_02',
-            label: 'Kantor / Tempat Kerja',
-            receiverName: 'Egi Rivaldi',
-            phoneNumber: '081987654321',
-            fullAddress:
-                'Jl. ZA. Pagar Alam No. 12B, Gedong Meneng',
-            district: 'Rajabasa',
-            city: 'Bandar Lampung',
-            postalCode: '35145',
-            isPrimary: false,
-            notes: 'Lantai 2, Ruang Operasional',
-          ),
-        ]);
+  AddressNotifier({bool seedDemo = false})
+      : super(
+          seedDemo
+              ? const [
+                  AddressModel(
+                    idAddress: 'addr_01',
+                    label: 'Rumah (Utama)',
+                    receiverName: 'Pelanggan Uji',
+                    phoneNumber: '081234567890',
+                    fullAddress:
+                        'Jl. Teuku Umar No. 88, RT 02 / RW 01, Kel. Sidodadi',
+                    district: 'Kedaton',
+                    city: 'Bandar Lampung',
+                    postalCode: '35141',
+                    isPrimary: true,
+                    notes: 'Pagar warna putih, samping minimarket',
+                  ),
+                ]
+              : const [],
+        );
 
   void addAddress(AddressModel newAddress) {
     if (newAddress.isPrimary) {
@@ -77,7 +69,10 @@ class AddressNotifier extends StateNotifier<List<AddressModel>> {
 
 final addressListProvider =
     StateNotifierProvider<AddressNotifier, List<AddressModel>>((ref) {
-  return AddressNotifier();
+  final user = ref.watch(currentUserProvider);
+  // Isolasi data: pengguna nyata tidak menerima alamat dummy
+  final useDemoFixture = user != null && !user.isBackendSynced;
+  return AddressNotifier(seedDemo: useDemoFixture);
 });
 
 final primaryAddressProvider = Provider<AddressModel?>((ref) {

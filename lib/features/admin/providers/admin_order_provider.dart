@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../data/models/order_model.dart';
+import '../../../data/repositories/api_order_repository.dart';
 import '../../auth/auth_provider.dart';
 import '../../customer/providers/order_provider.dart';
 import '../../customer/providers/product_provider.dart';
@@ -9,8 +11,35 @@ import '../../super_admin/providers/sa_order_provider.dart';
 final adminOrderFilterProvider = StateProvider<String>((ref) => 'all');
 
 final adminOrdersListProvider = FutureProvider<List<OrderModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
   final repo = ref.watch(orderRepositoryProvider);
   final filter = ref.watch(adminOrderFilterProvider);
+
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+      return const [];
+    }
+    final statusFilter = switch (filter) {
+      'menunggu_pembayaran' => OrderStatus.menungguPembayaran,
+      'diproses' => OrderStatus.diproses,
+      'siap_diambil' => OrderStatus.siapDiambil,
+      'selesai' => OrderStatus.selesai,
+      'dibatalkan' => OrderStatus.dibatalkan,
+      'kedaluwarsa' => OrderStatus.kedaluwarsa,
+      _ => null,
+    };
+    final result = await repo.getAdminOrdersWithSummary(
+      statusFilter: statusFilter,
+    );
+    if (filter == 'verifikasi') {
+      return result.orders
+          .where((o) =>
+              o.orderStatus == OrderStatus.menungguPembayaran &&
+              o.paymentStatus == 'pending_verification')
+          .toList(growable: false);
+    }
+    return result.orders;
+  }
 
   await repo.checkAndExpireOrders();
   final allOrders = await repo.getAllOrders();
@@ -50,6 +79,8 @@ class AdminDashboardStats {
   final int totalPenjualanTerverifikasi;
   final int jumlahTransaksiMasuk;
   final int uangMasukHariIni;
+  final int sandboxSettledCount;
+  final int sandboxSettledRevenue;
 
   const AdminDashboardStats({
     required this.totalOrders,
@@ -61,6 +92,8 @@ class AdminDashboardStats {
     required this.totalPenjualanTerverifikasi,
     this.jumlahTransaksiMasuk = 0,
     this.uangMasukHariIni = 0,
+    this.sandboxSettledCount = 0,
+    this.sandboxSettledRevenue = 0,
   });
 
   String _formatRupiah(int amount) {
@@ -79,11 +112,24 @@ class AdminDashboardStats {
 
   String get formattedPenjualan => _formatRupiah(totalPenjualanTerverifikasi);
   String get formattedUangMasukHariIni => _formatRupiah(uangMasukHariIni);
+  String get formattedSandboxRevenue => _formatRupiah(sandboxSettledRevenue);
 }
 
 final adminIncomingPaymentsProvider =
     FutureProvider<List<OrderModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
   final repo = ref.watch(orderRepositoryProvider);
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+      return const [];
+    }
+    final res = await repo.getAdminOrdersWithSummary();
+    // Hanya pesanan berstatus paid yang masuk daftar pembayaran masuk
+    return res.orders
+        .where((o) => o.paymentStatus == 'paid')
+        .toList(growable: false);
+  }
+
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
   final paid = all.where((o) => o.paymentStatus == 'paid').toList();
@@ -97,7 +143,38 @@ final adminIncomingPaymentsProvider =
 
 final adminDashboardStatsProvider =
     FutureProvider<AdminDashboardStats>((ref) async {
+  final user = ref.watch(currentUserProvider);
   final repo = ref.watch(orderRepositoryProvider);
+
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+      return const AdminDashboardStats(
+        totalOrders: 0,
+        pesananBaru: 0,
+        menungguVerifikasi: 0,
+        diproses: 0,
+        siapDiambil: 0,
+        selesai: 0,
+        totalPenjualanTerverifikasi: 0,
+      );
+    }
+    final res = await repo.getAdminOrdersWithSummary();
+    final s = res.summary;
+    return AdminDashboardStats(
+      totalOrders: s.totalOrders,
+      pesananBaru: s.pendingPaymentCount,
+      menungguVerifikasi: 0,
+      diproses: s.processingCount,
+      siapDiambil: s.readyPickupCount,
+      selesai: s.completedCount,
+      totalPenjualanTerverifikasi: s.verifiedRevenue,
+      jumlahTransaksiMasuk: s.paidOrdersCount,
+      uangMasukHariIni: 0,
+      sandboxSettledCount: s.sandboxSettledCount,
+      sandboxSettledRevenue: s.sandboxSettledRevenue,
+    );
+  }
+
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
   final now = DateTime.now();
@@ -152,52 +229,119 @@ final adminDashboardStatsProvider =
 
 class AdminOrderController {
   final Ref _ref;
+  String? lastErrorMessage;
 
   AdminOrderController(this._ref);
 
   Future<bool> verifyPayment(String idOrder, {required bool approve}) async {
-    final repo = _ref.read(orderRepositoryProvider);
-    final user = _ref.read(currentUserProvider);
-    final adminId = user?.id ?? 'usr_admin_01';
-
-    try {
-      await repo.verifyPayment(idOrder, approve: approve, adminId: adminId);
-      _invalidateAll();
-      return true;
-    } catch (_) {
-      return false;
-    }
+    lastErrorMessage =
+        'Verifikasi pembayaran manual dinonaktifkan. Status pembayaran QRIS diverifikasi otomatis melalui Midtrans.';
+    return false;
   }
 
   Future<bool> markOrderReadyForPickup(String idOrder) async {
     final repo = _ref.read(orderRepositoryProvider);
     final user = _ref.read(currentUserProvider);
-    final adminId = user?.id ?? 'usr_admin_01';
+    final adminId = user?.id ?? '';
+    lastErrorMessage = null;
 
     try {
       await repo.markOrderReadyForPickup(idOrder, adminId: adminId);
       _invalidateAll();
       return true;
+    } on ApiException catch (e) {
+      lastErrorMessage = e.message;
+      return false;
     } catch (_) {
+      lastErrorMessage =
+          'Gagal menandai pesanan Siap Diambil. Periksa koneksi jaringan Anda.';
       return false;
     }
   }
 
-  Future<OrderModel?> validatePickupCode(String code) async {
+  Future<PickupValidationResult?> validatePickupCodeDetailed(
+    String code,
+  ) async {
     final repo = _ref.read(orderRepositoryProvider);
-    return repo.validatePickupCode(code);
+    lastErrorMessage = null;
+
+    if (repo is ApiOrderRepository) {
+      try {
+        return await repo.validatePickupCodeWithToken(code);
+      } on ApiException catch (e) {
+        lastErrorMessage = e.message;
+        return null;
+      } catch (_) {
+        lastErrorMessage =
+            'Gagal menghubungi server saat memvalidasi kode pengambilan.';
+        return null;
+      }
+    }
+
+    final order = await repo.validatePickupCode(code);
+    if (order == null) {
+      lastErrorMessage = 'Kode pickup tidak valid atau belum siap diambil.';
+      return null;
+    }
+    return PickupValidationResult(
+      order: order,
+      confirmationToken: 'mock_token',
+      normalizedCode: code.trim().toUpperCase(),
+    );
+  }
+
+  Future<OrderModel?> validatePickupCode(String code) async {
+    final res = await validatePickupCodeDetailed(code);
+    return res?.order;
+  }
+
+  Future<bool> completePickupHandover({
+    required String idOrder,
+    required String pickupCode,
+    required String confirmationToken,
+  }) async {
+    final repo = _ref.read(orderRepositoryProvider);
+    final user = _ref.read(currentUserProvider);
+    final adminId = user?.id ?? '';
+    lastErrorMessage = null;
+
+    try {
+      if (repo is ApiOrderRepository) {
+        await repo.completePickupHandover(
+          idOrder: idOrder,
+          pickupCode: pickupCode,
+          confirmationToken: confirmationToken,
+        );
+      } else {
+        await repo.confirmPickupHandover(idOrder, adminId: adminId);
+      }
+      _invalidateAll();
+      return true;
+    } on ApiException catch (e) {
+      lastErrorMessage = e.message;
+      return false;
+    } catch (_) {
+      lastErrorMessage =
+          'Gagal mengonfirmasi penyerahan barang. Periksa koneksi jaringan Anda.';
+      return false;
+    }
   }
 
   Future<bool> confirmPickupHandover(String idOrder) async {
     final repo = _ref.read(orderRepositoryProvider);
     final user = _ref.read(currentUserProvider);
-    final adminId = user?.id ?? 'usr_admin_01';
+    final adminId = user?.id ?? '';
+    lastErrorMessage = null;
 
     try {
       await repo.confirmPickupHandover(idOrder, adminId: adminId);
       _invalidateAll();
       return true;
+    } on ApiException catch (e) {
+      lastErrorMessage = e.message;
+      return false;
     } catch (_) {
+      lastErrorMessage = 'Gagal mengonfirmasi penyerahan barang.';
       return false;
     }
   }
@@ -222,4 +366,3 @@ class AdminOrderController {
 final adminOrderControllerProvider = Provider<AdminOrderController>((ref) {
   return AdminOrderController(ref);
 });
-

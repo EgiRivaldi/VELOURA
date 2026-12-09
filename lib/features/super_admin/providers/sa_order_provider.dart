@@ -1,5 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/order_model.dart';
+import '../../../data/repositories/api_order_repository.dart';
+import '../../auth/auth_provider.dart';
 import '../../customer/providers/order_provider.dart';
 
 class SADashboardStats {
@@ -9,6 +11,8 @@ class SADashboardStats {
   final int siapDiambil;
   final int pesananSelesai;
   final int totalNominalTerverifikasi;
+  final int sandboxSettledCount;
+  final int sandboxSettledRevenue;
 
   const SADashboardStats({
     required this.totalPesanan,
@@ -17,10 +21,12 @@ class SADashboardStats {
     required this.siapDiambil,
     required this.pesananSelesai,
     required this.totalNominalTerverifikasi,
+    this.sandboxSettledCount = 0,
+    this.sandboxSettledRevenue = 0,
   });
 
-  String get formattedRevenue {
-    final str = totalNominalTerverifikasi.toString();
+  String _formatRupiah(int amount) {
+    final str = amount.toString();
     final buffer = StringBuffer();
     int count = 0;
     for (int i = str.length - 1; i >= 0; i--) {
@@ -32,10 +38,40 @@ class SADashboardStats {
     }
     return 'Rp ${buffer.toString().split('').reversed.join()}';
   }
+
+  String get formattedRevenue => _formatRupiah(totalNominalTerverifikasi);
+  String get formattedSandboxRevenue => _formatRupiah(sandboxSettledRevenue);
 }
 
 final saDashboardStatsProvider = FutureProvider<SADashboardStats>((ref) async {
+  final user = ref.watch(currentUserProvider);
   final repo = ref.watch(orderRepositoryProvider);
+
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isSuperAdmin && !user.isAdmin)) {
+      return const SADashboardStats(
+        totalPesanan: 0,
+        pembayaranBerhasil: 0,
+        menungguVerifikasi: 0,
+        siapDiambil: 0,
+        pesananSelesai: 0,
+        totalNominalTerverifikasi: 0,
+      );
+    }
+    final res = await repo.getAdminOrdersWithSummary();
+    final s = res.summary;
+    return SADashboardStats(
+      totalPesanan: s.totalOrders,
+      pembayaranBerhasil: s.paidOrdersCount,
+      menungguVerifikasi: s.pendingPaymentCount,
+      siapDiambil: s.readyPickupCount,
+      pesananSelesai: s.completedCount,
+      totalNominalTerverifikasi: s.verifiedRevenue,
+      sandboxSettledCount: s.sandboxSettledCount,
+      sandboxSettledRevenue: s.sandboxSettledRevenue,
+    );
+  }
+
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
 
@@ -73,17 +109,30 @@ final saDashboardStatsProvider = FutureProvider<SADashboardStats>((ref) async {
 final saPaymentsFilterProvider = StateProvider<String>((ref) => 'all');
 
 final saPaymentsListProvider = FutureProvider<List<OrderModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
   final repo = ref.watch(orderRepositoryProvider);
-  await repo.checkAndExpireOrders();
-  final all = await repo.getAllOrders();
   final filter = ref.watch(saPaymentsFilterProvider);
+
+  List<OrderModel> all;
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isSuperAdmin && !user.isAdmin)) {
+      return const [];
+    }
+    final res = await repo.getAdminOrdersWithSummary();
+    all = res.orders;
+  } else {
+    await repo.checkAndExpireOrders();
+    all = await repo.getAllOrders();
+  }
 
   switch (filter) {
     case 'paid':
       return all.where((o) => o.paymentStatus == 'paid').toList();
     case 'pending':
       return all
-          .where((o) => o.paymentStatus == 'pending_verification')
+          .where((o) =>
+              o.paymentStatus == 'pending_verification' ||
+              o.paymentStatus == 'pending')
           .toList();
     case 'unpaid':
       return all.where((o) => o.paymentStatus == 'unpaid').toList();
@@ -92,4 +141,3 @@ final saPaymentsListProvider = FutureProvider<List<OrderModel>>((ref) async {
       return all;
   }
 });
-

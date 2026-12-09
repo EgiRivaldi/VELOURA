@@ -26,6 +26,14 @@ class EnsureUserHasRole
             ], 401);
         }
 
+        if (!$user->is_active) {
+            return response()->json([
+                'success' => false,
+                'code' => 'account_inactive',
+                'message' => 'Akun Anda sedang nonaktif. Hubungi administrator VELOURA.',
+            ], 403);
+        }
+
         if (!empty($roles) && !in_array($user->role, $roles)) {
             return response()->json([
                 'success' => false,

@@ -1,17 +1,23 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:twinslady_kedaton/core/router/app_router.dart';
 import 'package:twinslady_kedaton/data/models/user_model.dart';
 import 'package:twinslady_kedaton/data/repositories/auth_repository.dart';
 
 void main() {
-  group('MockAuthRepository Tests', () {
+  group('AuthRepository Test Fixture & RBAC Route Guard Tests', () {
     late MockAuthRepository authRepo;
 
     setUp(() {
       authRepo = MockAuthRepository();
     });
 
-    test('login with correct demo customer credentials returns user', () async {
-      final user = await authRepo.login('customer@demo.test', 'demo1234');
+    test('login with valid customer credentials returns customer model',
+        () async {
+      final user = await authRepo.login(
+        'customer@demo.test',
+        'demo1234',
+        portal: UserRole.customer,
+      );
       expect(user, isNotNull);
       expect(user!.role, equals(UserRole.customer));
       expect(user.email, equals('customer@demo.test'));
@@ -22,22 +28,16 @@ void main() {
       expect(user, isNull);
     });
 
-    test('loginAsRole customer returns customer model', () async {
-      final user = await authRepo.loginAsRole(UserRole.customer);
-      expect(user.role, equals(UserRole.customer));
-      expect(user.isCustomer, isTrue);
-    });
-
-    test('loginAsRole admin returns admin model', () async {
-      final user = await authRepo.loginAsRole(UserRole.admin);
-      expect(user.role, equals(UserRole.admin));
-      expect(user.isAdmin, isTrue);
-    });
-
-    test('loginAsRole super_admin returns super admin model', () async {
-      final user = await authRepo.loginAsRole(UserRole.superAdmin);
-      expect(user.role, equals(UserRole.superAdmin));
-      expect(user.isSuperAdmin, isTrue);
+    test('portal separation blocks customer on admin portal and admin on customer portal',
+        () async {
+      await expectLater(
+        authRepo.login('customer@demo.test', 'pass1234', portal: 'admin'),
+        throwsA(isA<AuthFailure>()),
+      );
+      await expectLater(
+        authRepo.login('admin@demo.test', 'pass1234', portal: UserRole.customer),
+        throwsA(isA<AuthFailure>()),
+      );
     });
 
     test('register new user succeeds and allows current user fetch', () async {
@@ -55,12 +55,79 @@ void main() {
     });
 
     test('logout clears current user', () async {
-      await authRepo.loginAsRole(UserRole.customer);
+      await authRepo.login('customer@demo.test', 'demo1234');
       expect(await authRepo.getCurrentUser(), isNotNull);
 
       await authRepo.logout();
       expect(await authRepo.getCurrentUser(), isNull);
     });
+
+    test('GoRouter RBAC guard enforces role separation and guest redirects', () {
+      const customer = UserModel(
+        id: '10',
+        name: 'Customer Nyata',
+        email: 'cust@veloura.test',
+        role: UserRole.customer,
+        isBackendSynced: true,
+      );
+      const admin = UserModel(
+        id: '2',
+        name: 'Admin Nyata',
+        email: 'admin@veloura.test',
+        role: UserRole.admin,
+        isBackendSynced: true,
+      );
+      const superAdmin = UserModel(
+        id: '1',
+        name: 'Super Admin Nyata',
+        email: 'owner@veloura.test',
+        role: UserRole.superAdmin,
+        isBackendSynced: true,
+      );
+
+      // Guest redirected away from protected routes
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.customer, user: null),
+        AppRoutes.login,
+      );
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.admin, user: null),
+        AppRoutes.adminLogin,
+      );
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.superAdmin, user: null),
+        AppRoutes.adminLogin,
+      );
+
+      // Customer blocked from admin & super-admin
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.admin, user: customer),
+        AppRoutes.customer,
+      );
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.superAdmin, user: customer),
+        AppRoutes.customer,
+      );
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.customer, user: customer),
+        isNull,
+      );
+
+      // Admin blocked from super-admin & customer
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.superAdmin, user: admin),
+        AppRoutes.admin,
+      );
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.admin, user: admin),
+        isNull,
+      );
+
+      // Super Admin allowed on super-admin
+      expect(
+        evaluateRouteRedirect(location: AppRoutes.superAdmin, user: superAdmin),
+        isNull,
+      );
+    });
   });
 }
-

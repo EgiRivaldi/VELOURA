@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:twinslady_kedaton/core/constants/app_constants.dart';
 import 'package:twinslady_kedaton/core/router/app_router.dart';
 import 'package:twinslady_kedaton/core/theme/app_colors.dart';
-import 'package:twinslady_kedaton/core/constants/app_constants.dart';
 import 'package:twinslady_kedaton/core/widgets/app_logo_widget.dart';
 import 'package:twinslady_kedaton/core/widgets/app_text_field.dart';
 import 'package:twinslady_kedaton/core/widgets/primary_button.dart';
+import 'package:twinslady_kedaton/data/models/user_model.dart';
+import 'package:twinslady_kedaton/data/repositories/auth_repository.dart';
 import 'auth_provider.dart';
 import 'google_auth_service.dart';
 import 'login_transition_screen.dart';
@@ -37,37 +39,55 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     super.dispose();
   }
 
+  void _navigateByRole(UserModel user) {
+    context.go(
+      AppRoutes.authTransition,
+      extra: LoginTransitionArgs(
+        targetRoute: targetRouteForRole(user.role),
+        userName: user.name,
+        role: user.role,
+      ),
+    );
+  }
+
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
+    if (ref.read(authLoadingProvider)) return;
 
     ref.read(authLoadingProvider.notifier).state = true;
-
-    final repo = ref.read(authRepositoryProvider);
-    final user = await repo.register(
-      name: _nameController.text.trim(),
-      email: _emailController.text.trim(),
-      password: _passwordController.text,
-    );
-
-    ref.read(authLoadingProvider.notifier).state = false;
-
-    if (user != null && mounted) {
-      ref.read(currentUserProvider.notifier).state = user;
-      context.go(
-        AppRoutes.authTransition,
-        extra: LoginTransitionArgs(
-          targetRoute: targetRouteForRole(user.role),
-          userName: user.name,
-          role: user.role,
-        ),
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      final user = await repo.register(
+        name: _nameController.text.trim(),
+        email: _emailController.text.trim(),
+        password: _passwordController.text,
+        passwordConfirmation: _confirmPasswordController.text,
       );
-    } else if (mounted) {
+
+      if (!mounted) return;
+
+      if (user != null) {
+        ref.read(currentUserProvider.notifier).state = user;
+        ref.read(authSessionCheckedProvider.notifier).state = true;
+        _navigateByRole(user);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Alamat email sudah terdaftar.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Email sudah terdaftar (demo)'),
+        SnackBar(
+          content: Text(e.message),
           backgroundColor: AppColors.error,
         ),
       );
+    } finally {
+      ref.read(authLoadingProvider.notifier).state = false;
     }
   }
 
@@ -77,26 +97,13 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
     setState(() => _isGoogleLoading = true);
     ref.read(authLoadingProvider.notifier).state = true;
     try {
-      final outcome =
-          await ref.read(googleAuthServiceProvider).signInWithGoogle();
+      final result =
+          await ref.read(authSessionControllerProvider).signInWithGoogle();
       if (!mounted) return;
-      ref.read(currentUserProvider.notifier).state = outcome.user;
-      if (outcome.syncNotice != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(outcome.syncNotice!),
-            backgroundColor: AppColors.primary,
-          ),
-        );
-      }
-      context.go(
-        AppRoutes.authTransition,
-        extra: LoginTransitionArgs(
-          targetRoute: targetRouteForRole(outcome.user.role),
-          userName: outcome.user.name,
-          role: outcome.user.role,
-        ),
-      );
+      _navigateByRole(result.user);
+    } on GoogleAccountLinkingRequired catch (linkReq) {
+      if (!mounted) return;
+      await _showAccountLinkingDialog(linkReq);
     } on GoogleAuthFailure catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -105,11 +112,118 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
           backgroundColor: e.isCancelled ? AppColors.grey700 : AppColors.error,
         ),
       );
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.error,
+        ),
+      );
     } finally {
       ref.read(authLoadingProvider.notifier).state = false;
       if (mounted) {
         setState(() => _isGoogleLoading = false);
       }
+    }
+  }
+
+  Future<void> _showAccountLinkingDialog(
+    GoogleAccountLinkingRequired request,
+  ) async {
+    final passwordController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool isLinking = false;
+    String? errorText;
+
+    final linkedUser = await showDialog<UserModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Text('Tautkan Akun Google'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      request.message,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Password akun ${request.email}',
+                        errorText: errorText,
+                      ),
+                      validator: (v) => (v == null || v.isEmpty)
+                          ? 'Password wajib diisi'
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isLinking
+                      ? null
+                      : () async {
+                          await ref.read(googleAuthServiceProvider).signOut();
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        },
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: isLinking
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          setDialogState(() {
+                            isLinking = true;
+                            errorText = null;
+                          });
+                          try {
+                            final user = await ref
+                                .read(authSessionControllerProvider)
+                                .confirmGoogleAccountLinking(
+                                  idToken: request.idToken,
+                                  password: passwordController.text,
+                                );
+                            if (dialogCtx.mounted) {
+                              Navigator.pop(dialogCtx, user);
+                            }
+                          } on AuthFailure catch (e) {
+                            setDialogState(() {
+                              isLinking = false;
+                              errorText = e.message;
+                            });
+                          }
+                        },
+                  child: Text(isLinking ? 'Menautkan...' : 'Konfirmasi'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    passwordController.dispose();
+
+    if (linkedUser != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Akun Google berhasil ditautkan ke akun VELOURA Anda.'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+      _navigateByRole(linkedUser);
     }
   }
 
@@ -171,7 +285,9 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   prefixIcon: Icons.email_outlined,
                   keyboardType: TextInputType.emailAddress,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Email wajib diisi';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Email wajib diisi';
+                    }
                     if (!v.contains('@')) return 'Format email tidak valid';
                     return null;
                   },
@@ -193,7 +309,7 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                   ),
                   validator: (v) {
                     if (v == null || v.isEmpty) return 'Password wajib diisi';
-                    if (v.length < 6) return 'Minimal 6 karakter';
+                    if (v.length < 8) return 'Minimal 8 karakter';
                     return null;
                   },
                 ),
@@ -225,8 +341,8 @@ class _RegisterScreenState extends ConsumerState<RegisterScreen> {
                 const SizedBox(height: 28),
                 PrimaryButton(
                   text: 'Daftar',
-                  isLoading: isLoading,
-                  onPressed: _handleRegister,
+                  isLoading: isLoading && !_isGoogleLoading,
+                  onPressed: isLoading ? null : _handleRegister,
                 ),
                 const SizedBox(height: 20),
                 Row(

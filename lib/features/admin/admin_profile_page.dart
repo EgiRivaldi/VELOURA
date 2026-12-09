@@ -38,6 +38,16 @@ class AdminProfilePage extends ConsumerWidget {
                             fontSize: 16,
                           ),
                         ),
+                        if (user != null && user.email.isNotEmpty) ...[
+                          const SizedBox(height: 2),
+                          Text(
+                            user.email,
+                            style: const TextStyle(
+                              color: AppColors.grey500,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 4),
                         Container(
                           padding: const EdgeInsets.symmetric(

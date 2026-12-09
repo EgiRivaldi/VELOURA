@@ -20,12 +20,6 @@ class AppConstants {
       'assets/branding/veloura_logo_mark.png';
   static const String brandIconPath = 'assets/branding/veloura_icon.png';
 
-  // Dummy demo credentials (NOT for production auth)
-  static const String demoCustomerEmail = 'customer@demo.test';
-  static const String demoAdminEmail = 'admin@demo.test';
-  static const String demoSuperAdminEmail = 'superadmin@demo.test';
-  static const String demoPassword = 'demo1234';
-
   // Categories
   static const List<String> categories = ['Tas', 'Sepatu', 'Sandal', 'Dompet'];
 

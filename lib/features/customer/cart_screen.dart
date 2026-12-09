@@ -109,46 +109,87 @@ class CartScreen extends ConsumerWidget {
       body: cartState.isLoading
           ? const LoadingState(message: 'Memuat keranjang...')
           : cartState.items.isEmpty
-              ? EmptyState(
-                  icon: Icons.shopping_bag_outlined,
-                  title: 'Keranjang Masih Kosong',
-                  subtitle:
-                      'Yuk, temukan tas, sepatu, sandal, dan dompet cantik favoritmu di VELOURA!',
-                  buttonText: 'Mulai Belanja',
-                  onButtonPressed: () {
-                    if (Navigator.of(context).canPop()) {
-                      context.pop();
-                    } else {
-                      context.go('/customer');
-                    }
-                  },
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 140),
-                  itemCount: cartState.items.length,
-                  itemBuilder: (context, index) {
-                    final item = cartState.items[index];
-                    return _CartItemCard(
-                      item: item,
-                      categoryIcon: _getCategoryIcon(item.product.categoryName),
-                      onIncrease: () {
-                        ref
-                            .read(cartProvider.notifier)
-                            .increaseQuantity(item.idCart);
-                      },
-                      onDecrease: () {
-                        if (item.quantity == 1) {
-                          _showDeleteConfirmation(context, ref, item);
+              ? (cartState.errorMessage != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            const Icon(
+                              Icons.cloud_off_rounded,
+                              color: AppColors.error,
+                              size: 48,
+                            ),
+                            const SizedBox(height: 12),
+                            Text(
+                              cartState.errorMessage!,
+                              textAlign: TextAlign.center,
+                            ),
+                            const SizedBox(height: 14),
+                            ElevatedButton(
+                              onPressed: () =>
+                                  ref.read(cartProvider.notifier).loadCart(),
+                              child: const Text('Coba Lagi'),
+                            ),
+                          ],
+                        ),
+                      ),
+                    )
+                  : EmptyState(
+                      icon: Icons.shopping_bag_outlined,
+                      title: 'Keranjang Masih Kosong',
+                      subtitle:
+                          'Yuk, temukan tas, sepatu, sandal, dan dompet cantik favoritmu di VELOURA!',
+                      buttonText: 'Mulai Belanja',
+                      onButtonPressed: () {
+                        if (Navigator.of(context).canPop()) {
+                          context.pop();
                         } else {
-                          ref
-                              .read(cartProvider.notifier)
-                              .decreaseQuantity(item.idCart);
+                          context.go('/customer');
                         }
                       },
-                      onDelete: () =>
-                          _showDeleteConfirmation(context, ref, item),
-                    );
-                  },
+                    ))
+              : RefreshIndicator(
+                  color: AppColors.primary,
+                  onRefresh: () => ref.read(cartProvider.notifier).loadCart(),
+                  child: ListView.builder(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 150),
+                    itemCount: cartState.items.length,
+                    itemBuilder: (context, index) {
+                      final item = cartState.items[index];
+                      final isSelected = cartState.selectedIds.isEmpty
+                          ? item.isAvailable
+                          : cartState.selectedIds.contains(item.idCart);
+                      return _CartItemCard(
+                        item: item,
+                        isSelected: isSelected,
+                        onToggleSelect: item.isAvailable
+                            ? () => ref
+                                .read(cartProvider.notifier)
+                                .toggleSelectItem(item.idCart)
+                            : null,
+                        categoryIcon:
+                            _getCategoryIcon(item.product.categoryName),
+                        onIncrease: () {
+                          ref
+                              .read(cartProvider.notifier)
+                              .increaseQuantity(item.idCart);
+                        },
+                        onDecrease: () {
+                          if (item.quantity == 1) {
+                            _showDeleteConfirmation(context, ref, item);
+                          } else {
+                            ref
+                                .read(cartProvider.notifier)
+                                .decreaseQuantity(item.idCart);
+                          }
+                        },
+                        onDelete: () =>
+                            _showDeleteConfirmation(context, ref, item),
+                      );
+                    },
+                  ),
                 ),
       bottomSheet: cartState.items.isEmpty
           ? null
@@ -184,7 +225,7 @@ class CartScreen extends ConsumerWidget {
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                cartState.formattedSubtotal,
+                                cartState.formattedSelectedSubtotal,
                                 style: const TextStyle(
                                   fontSize: 18,
                                   fontWeight: FontWeight.bold,
@@ -195,7 +236,7 @@ class CartScreen extends ConsumerWidget {
                           ),
                         ),
                         Text(
-                          '${cartState.totalQuantity} Item',
+                          '${cartState.selectedItems.fold<int>(0, (s, i) => s + i.quantity)} Item Dipilih',
                           style: const TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
@@ -208,7 +249,9 @@ class CartScreen extends ConsumerWidget {
                     PrimaryButton(
                       text: 'Lanjut Checkout (Click & Collect)',
                       icon: Icons.shopping_cart_checkout_rounded,
-                      onPressed: () => context.push('/checkout'),
+                      onPressed: cartState.selectedItems.isEmpty
+                          ? null
+                          : () => context.push('/checkout'),
                     ),
                   ],
                 ),
@@ -220,6 +263,8 @@ class CartScreen extends ConsumerWidget {
 
 class _CartItemCard extends StatelessWidget {
   final CartItemModel item;
+  final bool isSelected;
+  final VoidCallback? onToggleSelect;
   final IconData categoryIcon;
   final VoidCallback onIncrease;
   final VoidCallback onDecrease;
@@ -227,6 +272,8 @@ class _CartItemCard extends StatelessWidget {
 
   const _CartItemCard({
     required this.item,
+    required this.isSelected,
+    this.onToggleSelect,
     required this.categoryIcon,
     required this.onIncrease,
     required this.onDecrease,
@@ -243,6 +290,12 @@ class _CartItemCard extends StatelessWidget {
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            Checkbox(
+              value: isSelected,
+              activeColor: AppColors.primary,
+              onChanged: onToggleSelect == null ? null : (_) => onToggleSelect!(),
+              visualDensity: VisualDensity.compact,
+            ),
             // Thumbnail / Icon
             Container(
               width: 70,

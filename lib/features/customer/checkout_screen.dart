@@ -1,14 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/primary_button.dart';
 import '../../../core/widgets/product_image_widget.dart';
-import '../../../data/models/payment_method_model.dart';
+import '../../../data/models/checkout_preview_model.dart';
+import '../../../data/models/product_model.dart';
 import '../auth/auth_provider.dart';
 import 'providers/cart_provider.dart';
 import 'providers/order_provider.dart';
-import 'providers/payment_provider.dart';
 
 class CheckoutScreen extends ConsumerStatefulWidget {
   const CheckoutScreen({super.key});
@@ -27,8 +28,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   void initState() {
     super.initState();
     final user = ref.read(currentUserProvider);
-    _nameController.text = user?.name ?? 'Sobat VELOURA';
-    _phoneController.text = user?.phone ?? '08123456789';
+    _nameController.text = user?.name ?? '';
+    _phoneController.text = user?.phone ?? '';
   }
 
   @override
@@ -39,14 +40,27 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     super.dispose();
   }
 
-  Future<void> _handleCheckout(PaymentMethodModel selectedMethod) async {
+  Future<void> _handleCheckout(CheckoutPreviewModel preview) async {
     if (_isSubmitting) return;
 
     final cartState = ref.read(cartProvider);
-    if (cartState.items.isEmpty) {
+    final selectedItems = cartState.selectedItems;
+    if (selectedItems.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('Keranjang belanja kosong!'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    if (!preview.canCheckout) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Beberapa item tidak tersedia atau stok tidak mencukupi. Periksa kembali keranjang Anda.',
+          ),
           backgroundColor: AppColors.error,
         ),
       );
@@ -59,11 +73,11 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       final order = await ref.read(checkoutProvider.notifier).submitOrder(
             customerName: _nameController.text.trim(),
             customerPhone: _phoneController.text.trim(),
-            cartItems: cartState.items,
-            paymentMethod: selectedMethod.methodName,
-            idPaymentMethod: selectedMethod.idPaymentMethod,
-            adminFee: selectedMethod.adminFee,
+            cartItems: selectedItems,
+            paymentMethod: 'QRIS',
+            adminFee: 0,
             notes: _notesController.text.trim(),
+            expectedGrandTotal: preview.grandTotal,
           );
 
       if (!mounted) return;
@@ -72,23 +86,25 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              'Pesanan ${order.invoiceNumber} berhasil dibuat! Silakan selesaikan pembayaran.',
+              'Pesanan ${order.invoiceNumber} berhasil dibuat! Stok telah direservasi sementara.',
             ),
             backgroundColor: AppColors.success,
           ),
         );
-        // Arahkan ke instruksi pembayaran
         context.pushReplacement('/payment/${order.idOrder}');
       } else {
         final checkoutState = ref.read(checkoutProvider);
-        String errMsg = 'Gagal membuat pesanan. Silakan periksa kembali.';
-        if (checkoutState.hasError) {
-          errMsg = checkoutState.error.toString().replaceAll('Exception: ', '');
+        final rawErr = checkoutState.hasError ? checkoutState.error : null;
+        if (rawErr is ApiException && rawErr.code == 'price_changed') {
+          ref.invalidate(checkoutPreviewProvider);
         }
+        final errMsg = ref.read(checkoutProvider.notifier).lastErrorMessage ??
+            'Gagal membuat pesanan. Silakan periksa kembali.';
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(errMsg),
             backgroundColor: AppColors.error,
+            duration: const Duration(seconds: 4),
           ),
         );
       }
@@ -102,12 +118,8 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   @override
   Widget build(BuildContext context) {
     final cartState = ref.watch(cartProvider);
-    final paymentMethodsAsync = ref.watch(paymentMethodsProvider);
-    final selectedMethod = ref.watch(selectedPaymentMethodProvider);
-
-    final subtotal = cartState.subtotal;
-    final adminFee = selectedMethod?.adminFee ?? 0;
-    final grandTotal = subtotal + adminFee;
+    final selectedItems = cartState.selectedItems;
+    final previewAsync = ref.watch(checkoutPreviewProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -115,7 +127,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         title: const Text('Checkout Click & Collect'),
         centerTitle: true,
       ),
-      body: cartState.items.isEmpty
+      body: selectedItems.isEmpty
           ? Center(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -142,114 +154,210 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                 ],
               ),
             )
-          : SingleChildScrollView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. Informasi Lokasi Pengambilan Toko VELOURA
-                  _buildStoreLocationCard(),
-                  const SizedBox(height: 16),
-
-                  // 2. Data Pelanggan
-                  _buildCustomerDataCard(),
-                  const SizedBox(height: 16),
-
-                  // 3. Ringkasan Produk Pesanan
-                  _buildProductsSummaryCard(cartState),
-                  const SizedBox(height: 16),
-
-                  // 4. Pilihan Metode Pembayaran
-                  _buildPaymentMethodsCard(
-                    paymentMethodsAsync,
-                    selectedMethod,
-                  ),
-                  const SizedBox(height: 16),
-
-                  // 5. Catatan Pesanan
-                  _buildNotesCard(),
-                  const SizedBox(height: 16),
-
-                  // 6. Rincian Biaya
-                  _buildCostSummaryCard(subtotal, adminFee, grandTotal),
-                ],
-              ),
-            ),
-      bottomSheet: cartState.items.isEmpty
-          ? null
-          : Container(
-              padding: const EdgeInsets.all(16),
-              decoration: const BoxDecoration(
-                color: AppColors.white,
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.cardShadow,
-                    blurRadius: 10,
-                    offset: Offset(0, -4),
-                  ),
-                ],
-              ),
-              child: SafeArea(
+          : previewAsync.when(
+              loading: () => const Center(
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Total Pembayaran',
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.grey700,
-                              ),
+                    CircularProgressIndicator(color: AppColors.primary),
+                    SizedBox(height: 12),
+                    Text('Menghitung rincian transaksi dari server...'),
+                  ],
+                ),
+              ),
+              error: (err, _) => Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      const Icon(
+                        Icons.cloud_off_rounded,
+                        color: AppColors.error,
+                        size: 48,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Gagal menghitung pratinjau checkout: $err',
+                        textAlign: TextAlign.center,
+                      ),
+                      const SizedBox(height: 14),
+                      ElevatedButton(
+                        onPressed: () => ref.invalidate(checkoutPreviewProvider),
+                        child: const Text('Coba Lagi'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              data: (preview) {
+                if (preview == null) {
+                  return const Center(
+                    child: Text('Tidak ada item yang dapat di-checkout.'),
+                  );
+                }
+
+                return SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 130),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Peringatan perubahan harga dari server
+                      if (preview.warnings.isNotEmpty) ...[
+                        Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(14),
+                          margin: const EdgeInsets.only(bottom: 14),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF8E1),
+                            borderRadius: BorderRadius.circular(14),
+                            border: Border.all(
+                              color: const Color(0xFFFFB300),
                             ),
-                            Text(
-                              'Termasuk Biaya Admin',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: AppColors.grey500,
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Row(
+                                children: [
+                                  Icon(
+                                    Icons.info_outline_rounded,
+                                    color: Color(0xFFE65100),
+                                    size: 18,
+                                  ),
+                                  SizedBox(width: 8),
+                                  Text(
+                                    'Pembaruan Harga & Stok',
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.bold,
+                                      fontSize: 13,
+                                      color: Color(0xFFE65100),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              ...preview.warnings.map(
+                                (w) => Text(
+                                  '• $w',
+                                  style: const TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.darkText,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+
+                      // 1. Informasi Lokasi Pengambilan Toko (dari konfigurasi backend)
+                      _buildStoreLocationCard(preview.storeInfo),
+                      const SizedBox(height: 16),
+
+                      // 2. Data Pelanggan
+                      _buildCustomerDataCard(),
+                      const SizedBox(height: 16),
+
+                      // 3. Ringkasan Produk Pesanan
+                      _buildProductsSummaryCard(selectedItems),
+                      const SizedBox(height: 16),
+
+                      // 4. Metode Pembayaran QRIS (Satu-satunya Metode Aktif)
+                      _buildQrisMethodCard(preview),
+                      const SizedBox(height: 16),
+
+                      // 5. Catatan Pesanan
+                      _buildNotesCard(),
+                      const SizedBox(height: 16),
+
+                      // 6. Rincian Biaya (Dihitung murni oleh server, admin_fee = Rp 0)
+                      _buildCostSummaryCard(preview),
+                    ],
+                  ),
+                );
+              },
+            ),
+      bottomSheet: selectedItems.isEmpty
+          ? null
+          : previewAsync.whenOrNull(
+              data: (preview) {
+                if (preview == null) return null;
+                return Container(
+                  padding: const EdgeInsets.all(16),
+                  decoration: const BoxDecoration(
+                    color: AppColors.white,
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.cardShadow,
+                        blurRadius: 10,
+                        offset: Offset(0, -4),
+                      ),
+                    ],
+                  ),
+                  child: SafeArea(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Total Pembayaran',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.grey700,
+                                  ),
+                                ),
+                                Text(
+                                  'Dihitung otomatis oleh server (QRIS)',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: AppColors.grey500,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  preview.formattedGrandTotal,
+                                  style: const TextStyle(
+                                    fontSize: 19,
+                                    fontWeight: FontWeight.bold,
+                                    color: AppColors.primary,
+                                  ),
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: FittedBox(
-                            fit: BoxFit.scaleDown,
-                            child: Text(
-                              _formatRupiah(grandTotal),
-                              style: const TextStyle(
-                                fontSize: 19,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ),
+                        const SizedBox(height: 12),
+                        PrimaryButton(
+                          text: _isSubmitting
+                              ? 'Memproses Pesanan...'
+                              : 'Buat Pesanan (Click & Collect)',
+                          icon: Icons.check_circle_outline,
+                          isLoading: _isSubmitting,
+                          onPressed: !preview.canCheckout || _isSubmitting
+                              ? null
+                              : () => _handleCheckout(preview),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    PrimaryButton(
-                      text: _isSubmitting
-                          ? 'Memproses Pesanan...'
-                          : 'Buat Pesanan (Click & Collect)',
-                      icon: Icons.check_circle_outline,
-                      isLoading: _isSubmitting,
-                      onPressed: selectedMethod == null || _isSubmitting
-                          ? null
-                          : () => _handleCheckout(selectedMethod),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             ),
     );
   }
 
-  Widget _buildStoreLocationCard() {
+  Widget _buildStoreLocationCard(CheckoutStoreInfo store) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -287,7 +395,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Lokasi Pengambilan Barang',
+                      'Pengambilan Barang di Toko',
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.bold,
@@ -295,7 +403,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       ),
                     ),
                     Text(
-                      'Click & Collect — Bebas Ongkir',
+                      'Click & Collect (Tanpa Ongkos Kirim)',
                       style: TextStyle(
                         fontSize: 11,
                         color: AppColors.primary,
@@ -308,37 +416,46 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             ],
           ),
           const Divider(height: 20, color: AppColors.grey200),
-          const Text(
-            'Toko VELOURA',
-            style: TextStyle(
+          Text(
+            store.name,
+            style: const TextStyle(
               fontSize: 13,
               fontWeight: FontWeight.bold,
               color: AppColors.darkText,
             ),
           ),
           const SizedBox(height: 4),
-          const Text(
-            'Jl. Teuku Umar No. 12, Kedaton, Bandar Lampung\n(Dekat Mall Boemi Kedaton)',
-            style: TextStyle(
+          Text(
+            store.isConfigured ? (store.address ?? '') : store.statusMessage,
+            style: const TextStyle(
               fontSize: 12,
               color: AppColors.grey700,
-              height: 1.3,
+              height: 1.35,
             ),
           ),
-          const SizedBox(height: 6),
-          const Row(
-            children: [
-              Icon(Icons.access_time_rounded, size: 14, color: AppColors.grey500),
-              SizedBox(width: 4),
-              Flexible(
-                child: Text(
-                  'Jam Operasional: 09.00 - 21.00 WIB',
-                  style: TextStyle(fontSize: 11, color: AppColors.grey700),
-                  overflow: TextOverflow.ellipsis,
+          if (store.hours != null && store.hours!.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Row(
+              children: [
+                const Icon(
+                  Icons.access_time_rounded,
+                  size: 14,
+                  color: AppColors.grey500,
                 ),
-              ),
-            ],
-          ),
+                const SizedBox(width: 4),
+                Flexible(
+                  child: Text(
+                    'Jam Operasional: ${store.hours}',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.grey700,
+                    ),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );
@@ -361,31 +478,50 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Informasi Pemesan',
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.bold,
-              color: AppColors.darkText,
-            ),
+          const Row(
+            children: [
+              Icon(Icons.person_outline_rounded,
+                  color: AppColors.primary, size: 20),
+              SizedBox(width: 8),
+              Text(
+                'Identitas Pemesan',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkText,
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           TextField(
             controller: _nameController,
-            decoration: const InputDecoration(
-              labelText: 'Nama Lengkap',
-              prefixIcon: Icon(Icons.person_outline),
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            readOnly: true,
+            decoration: InputDecoration(
+              labelText: 'Nama Pelanggan',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.background,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
           const SizedBox(height: 10),
           TextField(
             controller: _phoneController,
-            keyboardType: TextInputType.phone,
-            decoration: const InputDecoration(
-              labelText: 'Nomor WhatsApp / Telepon',
-              prefixIcon: Icon(Icons.phone_outlined),
-              contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            readOnly: true,
+            decoration: InputDecoration(
+              labelText: 'Nomor Kontak (Opsional)',
+              hintText: 'Belum diatur pada profil',
+              isDense: true,
+              filled: true,
+              fillColor: AppColors.background,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
         ],
@@ -393,7 +529,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  Widget _buildProductsSummaryCard(CartState cartState) {
+  Widget _buildProductsSummaryCard(List<dynamic> items) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -411,51 +547,34 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              const Flexible(
-                child: Text(
-                  'Ringkasan Produk',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.darkText,
-                  ),
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ),
+              const Icon(Icons.shopping_bag_outlined,
+                  color: AppColors.primary, size: 20),
               const SizedBox(width: 8),
               Text(
-                '${cartState.totalQuantity} Item',
+                'Produk Pesanan (${items.length})',
                 style: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.primary,
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkText,
                 ),
               ),
             ],
           ),
-          const Divider(height: 16, color: AppColors.grey200),
-          ListView.separated(
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            itemCount: cartState.items.length,
-            separatorBuilder: (context, index) =>
-                const Divider(height: 16, color: AppColors.grey200),
-            itemBuilder: (context, index) {
-              final item = cartState.items[index];
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          const Divider(height: 20, color: AppColors.grey200),
+          ...items.map(
+            (item) => Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: Row(
                 children: [
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: SizedBox(
-                      width: 52,
-                      height: 52,
-                      child: ProductImageWidget(
-                        imageUrl: item.product.imageUrl,
-                        category: item.product.categoryName ?? 'Fashion',
-                      ),
+                  SizedBox(
+                    width: 54,
+                    height: 54,
+                    child: ProductImageWidget(
+                      imageUrl: item.product.imageUrl,
+                      category: item.product.categoryName,
+                      iconSize: 26,
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   const SizedBox(width: 12),
@@ -465,68 +584,50 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
                       children: [
                         Text(
                           item.product.productName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
                             fontSize: 13,
-                            fontWeight: FontWeight.bold,
+                            fontWeight: FontWeight.w600,
                             color: AppColors.darkText,
                           ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          'Varian: ${item.selectedColor} | Size: ${item.selectedSize}',
+                          '${item.selectedColor} • ${item.selectedSize} • ${item.quantity} pcs',
                           style: const TextStyle(
                             fontSize: 11,
-                            color: AppColors.grey700,
+                            color: AppColors.grey500,
                           ),
-                        ),
-                        const SizedBox(height: 4),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                '${item.quantity} × ${item.product.formattedPrice}',
-                                style: const TextStyle(
-                                  fontSize: 11,
-                                  color: AppColors.grey700,
-                                ),
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              item.formattedTotalPrice,
-                              style: const TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.bold,
-                                color: AppColors.primary,
-                              ),
-                            ),
-                          ],
                         ),
                       ],
                     ),
                   ),
+                  const SizedBox(width: 8),
+                  Text(
+                    item.formattedTotalPrice,
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.primary,
+                    ),
+                  ),
                 ],
-              );
-            },
+              ),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildPaymentMethodsCard(
-    AsyncValue<List<PaymentMethodModel>> paymentMethodsAsync,
-    PaymentMethodModel? selectedMethod,
-  ) {
+  Widget _buildQrisMethodCard(CheckoutPreviewModel preview) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
         color: AppColors.white,
         borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.primary.withValues(alpha: 0.4)),
         boxShadow: const [
           BoxShadow(
             color: AppColors.cardShadow,
@@ -540,121 +641,62 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         children: [
           const Row(
             children: [
-              Icon(Icons.payment_rounded, color: AppColors.primary, size: 20),
+              Icon(Icons.qr_code_2_rounded, color: AppColors.primary, size: 22),
               SizedBox(width: 8),
-              Flexible(
-                child: Text(
-                  'Metode Pembayaran Online',
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.bold,
-                    color: AppColors.darkText,
-                  ),
-                  overflow: TextOverflow.ellipsis,
+              Text(
+                'Metode Pembayaran',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkText,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          const Text(
-            'Pembayaran menggunakan QRIS (mendukung semua e-wallet & mobile banking).',
-            style: TextStyle(fontSize: 11, color: AppColors.grey500),
-          ),
-          const Divider(height: 16, color: AppColors.grey200),
-          paymentMethodsAsync.when(
-            loading: () => const Padding(
-              padding: EdgeInsets.all(16),
-              child: Center(child: CircularProgressIndicator()),
+          const SizedBox(height: 12),
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: AppColors.lightPink.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.primary),
             ),
-            error: (err, _) => Text(
-              'Gagal memuat metode pembayaran: $err',
-              style: const TextStyle(color: AppColors.error),
-            ),
-            data: (methods) {
-              if (selectedMethod == null && methods.isNotEmpty) {
-                // Set default metode pertama jika belum ada yang terpilih
-                WidgetsBinding.instance.addPostFrameCallback((_) {
-                  ref.read(selectedPaymentMethodProvider.notifier).state =
-                      methods.first;
-                });
-              }
-
-              return Column(
-                children: methods.map((method) {
-                  final isSelected =
-                      selectedMethod?.idPaymentMethod == method.idPaymentMethod;
-                  return InkWell(
-                    onTap: () {
-                      ref.read(selectedPaymentMethodProvider.notifier).state =
-                          method;
-                    },
-                    borderRadius: BorderRadius.circular(12),
-                    child: Container(
-                      margin: const EdgeInsets.only(bottom: 8),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: isSelected
-                            ? AppColors.lightPink.withValues(alpha: 0.3)
-                            : AppColors.white,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: isSelected
-                              ? AppColors.primary
-                              : AppColors.grey300,
-                          width: isSelected ? 1.5 : 1,
+            child: Row(
+              children: [
+                const Icon(Icons.check_circle, color: AppColors.primary),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        preview.paymentMethodLabel,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 14,
+                          color: AppColors.darkText,
                         ),
                       ),
-                      child: Row(
-                        children: [
-                          Icon(
-                            isSelected
-                                ? Icons.radio_button_checked
-                                : Icons.radio_button_off,
-                            color: isSelected
-                                ? AppColors.primary
-                                : AppColors.grey500,
-                            size: 20,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  method.methodName,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: isSelected
-                                        ? FontWeight.bold
-                                        : FontWeight.w600,
-                                    color: AppColors.darkText,
-                                  ),
-                                ),
-                                Text(
-                                  'Biaya Admin: ${method.formattedAdminFee}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: method.adminFee > 0
-                                        ? AppColors.grey700
-                                        : AppColors.success,
-                                    fontWeight: method.adminFee == 0
-                                        ? FontWeight.bold
-                                        : FontWeight.normal,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
+                      const SizedBox(height: 2),
+                      Text(
+                        preview.paymentGatewayReady
+                            ? 'Pembayaran instan melalui QRIS resmi VELOURA.'
+                            : 'Satu-satunya metode pembayaran aktif. Integrasi QRIS payment gateway akan diaktifkan pada Phase 5.',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.grey700,
+                        ),
                       ),
-                    ),
-                  );
-                }).toList(),
-              );
-            },
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Batas waktu reservasi stok: ${preview.reservationExpirationMinutes} menit setelah pesanan dibuat.',
+            style: const TextStyle(fontSize: 11, color: AppColors.grey500),
           ),
         ],
       ),
@@ -679,7 +721,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           const Text(
-            'Catatan untuk Kasir / Toko (Opsional)',
+            'Catatan Pesanan (Opsional)',
             style: TextStyle(
               fontSize: 14,
               fontWeight: FontWeight.bold,
@@ -690,9 +732,16 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           TextField(
             controller: _notesController,
             maxLines: 2,
-            decoration: const InputDecoration(
-              hintText: 'Contoh: Mohon siapkan dalam tas belanja kertas.',
-              contentPadding: EdgeInsets.all(12),
+            maxLength: 255,
+            decoration: InputDecoration(
+              hintText: 'Contoh: Perkiraan jam pengambilan di toko...',
+              hintStyle: const TextStyle(fontSize: 12, color: AppColors.grey500),
+              filled: true,
+              fillColor: AppColors.background,
+              border: OutlineInputBorder(
+                borderRadius: BorderRadius.circular(12),
+                borderSide: BorderSide.none,
+              ),
             ),
           ),
         ],
@@ -700,7 +749,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     );
   }
 
-  Widget _buildCostSummaryCard(int subtotal, int adminFee, int grandTotal) {
+  Widget _buildCostSummaryCard(CheckoutPreviewModel preview) {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -725,74 +774,66 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
               color: AppColors.darkText,
             ),
           ),
-          const Divider(height: 16, color: AppColors.grey200),
-          _buildCostRow('Subtotal Produk', _formatRupiah(subtotal)),
+          const Divider(height: 20, color: AppColors.grey200),
+          _costRow('Subtotal Produk', preview.formattedSubtotal),
+          if (preview.discountTotal > 0) ...[
+            const SizedBox(height: 8),
+            _costRow(
+              'Hemat Diskon Produk',
+              '-${ProductModel.formatRupiah(preview.discountTotal)}',
+              valueColor: AppColors.success,
+            ),
+          ],
           const SizedBox(height: 8),
-          _buildCostRow(
-            'Biaya Penanganan / Admin',
-            adminFee > 0 ? _formatRupiah(adminFee) : 'Gratis',
-          ),
+          _costRow('Biaya Pengambilan (Click & Collect)', 'Gratis'),
           const SizedBox(height: 8),
-          _buildCostRow('Pengambilan di Toko', 'Gratis', isAccent: true),
-          const Divider(height: 16, color: AppColors.grey200),
-          _buildCostRow(
-            'Grand Total',
-            _formatRupiah(grandTotal),
-            isBold: true,
-            isPrimary: true,
+          _costRow('Biaya Layanan QRIS', preview.formattedAdminFee),
+          const Divider(height: 20, color: AppColors.grey200),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Text(
+                'Total Pembayaran',
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.darkText,
+                ),
+              ),
+              Text(
+                preview.formattedGrandTotal,
+                style: const TextStyle(
+                  fontSize: 17,
+                  fontWeight: FontWeight.bold,
+                  color: AppColors.primary,
+                ),
+              ),
+            ],
           ),
         ],
       ),
     );
   }
 
-  Widget _buildCostRow(
-    String label,
-    String value, {
-    bool isBold = false,
-    bool isPrimary = false,
-    bool isAccent = false,
-  }) {
+  Widget _costRow(String label, String value, {Color? valueColor}) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
         Expanded(
           child: Text(
             label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: isBold ? FontWeight.bold : FontWeight.normal,
-              color: AppColors.grey700,
-            ),
+            style: const TextStyle(fontSize: 12, color: AppColors.grey700),
           ),
         ),
-        const SizedBox(width: 8),
         Text(
           value,
           style: TextStyle(
-            fontSize: isBold ? 14 : 12,
-            fontWeight: isBold ? FontWeight.bold : FontWeight.w600,
-            color: isPrimary
-                ? AppColors.primary
-                : (isAccent ? AppColors.success : AppColors.darkText),
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: valueColor ?? AppColors.darkText,
           ),
         ),
       ],
     );
   }
-
-  String _formatRupiah(int amount) {
-    final str = amount.toString();
-    final buffer = StringBuffer();
-    int count = 0;
-    for (int i = str.length - 1; i >= 0; i--) {
-      buffer.write(str[i]);
-      count++;
-      if (count % 3 == 0 && i > 0) {
-        buffer.write('.');
-      }
-    }
-    return 'Rp ${buffer.toString().split('').reversed.join()}';
-  }
 }
-

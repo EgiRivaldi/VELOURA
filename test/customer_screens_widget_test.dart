@@ -3,9 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:twinslady_kedaton/core/theme/app_theme.dart';
 import 'package:twinslady_kedaton/data/models/product_model.dart';
+import 'package:twinslady_kedaton/data/repositories/cart_repository.dart';
+import 'package:twinslady_kedaton/data/repositories/category_repository.dart';
+import 'package:twinslady_kedaton/data/repositories/product_repository.dart';
 import 'package:twinslady_kedaton/features/customer/cart_screen.dart';
 import 'package:twinslady_kedaton/features/customer/product_detail_screen.dart';
 import 'package:twinslady_kedaton/features/customer/providers/cart_provider.dart';
+import 'package:twinslady_kedaton/features/customer/providers/product_provider.dart';
 
 void main() {
   group('Customer Widgets & Mobile UI Tests (Tahap 2)', () {
@@ -21,6 +25,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            productRepositoryProvider.overrideWithValue(MockProductRepository()),
+            categoryRepositoryProvider.overrideWithValue(
+              MockCategoryRepository(),
+            ),
+          ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const ProductDetailScreen(idProduct: 'prd_tas_01'),
@@ -44,6 +54,12 @@ void main() {
         (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            productRepositoryProvider.overrideWithValue(MockProductRepository()),
+            categoryRepositoryProvider.overrideWithValue(
+              MockCategoryRepository(),
+            ),
+          ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const ProductDetailScreen(idProduct: 'prd_tas_04'),
@@ -64,6 +80,9 @@ void main() {
         (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            cartRepositoryProvider.overrideWithValue(MockCartRepository()),
+          ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const CartScreen(),
@@ -81,7 +100,11 @@ void main() {
     testWidgets(
         'CartScreen displays items, calculated subtotal, and quantity controls',
         (WidgetTester tester) async {
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          cartRepositoryProvider.overrideWithValue(MockCartRepository()),
+        ],
+      );
       addTearDown(container.dispose);
 
       final sampleProduct = ProductModel(
@@ -141,6 +164,12 @@ void main() {
 
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            productRepositoryProvider.overrideWithValue(MockProductRepository()),
+            categoryRepositoryProvider.overrideWithValue(
+              MockCategoryRepository(),
+            ),
+          ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const ProductDetailScreen(idProduct: 'prd_spt_01'),

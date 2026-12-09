@@ -1,4 +1,5 @@
 import 'cart_item_model.dart';
+import 'gateway_payment_model.dart';
 
 enum OrderStatus {
   menungguPembayaran,
@@ -47,16 +48,23 @@ extension OrderStatusExtension on OrderStatus {
   static OrderStatus fromCode(String? code) {
     switch (code) {
       case 'menunggu_pembayaran':
+      case 'Menunggu Pembayaran':
         return OrderStatus.menungguPembayaran;
+      case 'dibayar':
       case 'diproses':
+      case 'Diproses':
         return OrderStatus.diproses;
       case 'siap_diambil':
+      case 'Siap Diambil':
         return OrderStatus.siapDiambil;
       case 'selesai':
+      case 'Selesai':
         return OrderStatus.selesai;
       case 'dibatalkan':
+      case 'Dibatalkan':
         return OrderStatus.dibatalkan;
       case 'kedaluwarsa':
+      case 'Kedaluwarsa':
         return OrderStatus.kedaluwarsa;
       default:
         return OrderStatus.menungguPembayaran;
@@ -202,15 +210,28 @@ class OrderModel {
   final DateTime orderDate;
   final DateTime? pickedUpAt;
 
-  // Metadata demo transaksi Click & Collect:
+  // Metadata transaksi Click & Collect & reservasi Phase 4:
   final String customerName;
   final String customerPhone;
   final String paymentMethod;
-  final String paymentStatus; // 'unpaid', 'pending_verification', 'paid', 'rejected', 'expired'
+  final String paymentStatus; // 'unpaid', 'pending', 'paid', 'cancelled', 'expired'
+  final String reservationStatus; // 'reserved', 'released', 'committed', 'expired'
+  final DateTime? reservationExpiresAt;
   final String storeLocation;
   final String notes;
+  final String? cancelReason;
   final DateTime? paidAt;
   final DateTime? readyAt;
+  final DateTime? cancelledAt;
+  final DateTime? expiredAt;
+  final bool paymentGatewayReady;
+  final String? paymentNotice;
+  final bool canCancel;
+  final bool canMarkReady;
+  final bool pickupCodeRedeemed;
+  final String? handledByAdminName;
+  final bool isSandbox;
+  final GatewayPaymentModel? gatewayPayment;
   final List<OrderItemModel> items;
 
   const OrderModel({
@@ -227,13 +248,26 @@ class OrderModel {
     this.pickedUpAt,
     this.customerName = '',
     this.customerPhone = '',
-    this.paymentMethod = '',
+    this.paymentMethod = 'QRIS',
     this.paymentStatus = 'unpaid',
+    this.reservationStatus = 'reserved',
+    this.reservationExpiresAt,
     this.storeLocation =
-        'Toko VELOURA, Jl. Teuku Umar No. 12, Kedaton, Bandar Lampung',
+        'Konfigurasi alamat dan jam operasional toko belum diatur oleh pengelola.',
     this.notes = '',
+    this.cancelReason,
     this.paidAt,
     this.readyAt,
+    this.cancelledAt,
+    this.expiredAt,
+    this.paymentGatewayReady = false,
+    this.paymentNotice,
+    this.canCancel = false,
+    this.canMarkReady = false,
+    this.pickupCodeRedeemed = false,
+    this.handledByAdminName,
+    this.isSandbox = false,
+    this.gatewayPayment,
     this.items = const [],
   });
 
@@ -420,16 +454,42 @@ class OrderModel {
               : null),
       customerName: map['customer_name']?.toString() ?? '',
       customerPhone: map['customer_phone']?.toString() ?? '',
-      paymentMethod: map['payment_method']?.toString() ?? '',
+      paymentMethod: map['payment_method']?.toString() ?? 'QRIS',
       paymentStatus: map['payment_status']?.toString() ?? 'unpaid',
+      reservationStatus: map['reservation_status']?.toString() ?? 'reserved',
+      reservationExpiresAt: map['reservation_expires_at'] != null
+          ? DateTime.tryParse(map['reservation_expires_at'].toString())
+          : null,
       storeLocation: map['store_location']?.toString() ??
-          'Toko VELOURA, Jl. Teuku Umar No. 12, Kedaton, Bandar Lampung',
+          'Konfigurasi alamat dan jam operasional toko belum diatur oleh pengelola.',
       notes: map['notes']?.toString() ?? '',
+      cancelReason: map['cancel_reason']?.toString(),
       paidAt: map['paid_at'] != null
           ? DateTime.tryParse(map['paid_at'].toString())
           : null,
       readyAt: map['ready_at'] != null
           ? DateTime.tryParse(map['ready_at'].toString())
+          : null,
+      cancelledAt: map['cancelled_at'] != null
+          ? DateTime.tryParse(map['cancelled_at'].toString())
+          : null,
+      expiredAt: map['expired_at'] != null
+          ? DateTime.tryParse(map['expired_at'].toString())
+          : null,
+      paymentGatewayReady: map['payment_gateway_ready'] == true,
+      paymentNotice: map['payment_notice']?.toString(),
+      canCancel: map['can_cancel'] == true ||
+          (OrderStatusExtension.fromCode(
+                  map['order_status']?.toString() ?? map['status']?.toString()) ==
+              OrderStatus.menungguPembayaran &&
+              (map['payment_status']?.toString() ?? 'unpaid') != 'paid'),
+      canMarkReady: map['can_mark_ready'] == true || map['can_mark_ready'] == 1,
+      pickupCodeRedeemed: map['pickup_code_redeemed'] == true ||
+          map['pickup_code_redeemed'] == 1,
+      handledByAdminName: map['handled_by_admin_name']?.toString(),
+      isSandbox: map['is_sandbox'] == true || map['is_sandbox'] == 1,
+      gatewayPayment: map['payment'] is Map<String, dynamic>
+          ? GatewayPaymentModel.fromMap(map['payment'] as Map<String, dynamic>)
           : null,
       items: itemsList,
     );

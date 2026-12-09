@@ -7,6 +7,7 @@ import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
 import '../../core/widgets/user_avatar_widget.dart';
 import '../auth/auth_provider.dart';
+import '../../data/repositories/auth_repository.dart';
 
 class EditProfileScreen extends ConsumerStatefulWidget {
   const EditProfileScreen({super.key});
@@ -38,11 +39,9 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   void initState() {
     super.initState();
     final user = ref.read(currentUserProvider);
-    _nameController = TextEditingController(text: user?.name ?? 'Egi Rivaldi');
-    _emailController =
-        TextEditingController(text: user?.email ?? 'lampungnista@gmail.com');
-    _phoneController =
-        TextEditingController(text: user?.phone ?? '081234567890');
+    _nameController = TextEditingController(text: user?.name ?? '');
+    _emailController = TextEditingController(text: user?.email ?? '');
+    _phoneController = TextEditingController(text: user?.phone ?? '');
     _selectedAvatar = user?.avatarUrl;
   }
 
@@ -323,20 +322,26 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     if (!_formKey.currentState!.validate()) return;
 
     setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 600));
 
     final current = ref.read(currentUserProvider);
-    if (current != null) {
-      final updated = current.copyWith(
-        name: _nameController.text.trim(),
-        // Email dikunci / tidak dapat diubah sesuai kebijakan akun
-        phone: _phoneController.text.trim(),
-        avatarUrl: _selectedAvatar,
-      );
-      ref.read(currentUserProvider.notifier).state = updated;
-    }
+    try {
+      if (current != null && current.isBackendSynced) {
+        final updated = await ref.read(authRepositoryProvider).updateProfile(
+              fullName: _nameController.text.trim(),
+              phoneNumber: _phoneController.text.trim(),
+              profilePhoto: _selectedAvatar,
+            );
+        ref.read(currentUserProvider.notifier).state = updated;
+      } else if (current != null) {
+        final updated = current.copyWith(
+          name: _nameController.text.trim(),
+          phone: _phoneController.text.trim(),
+          avatarUrl: _selectedAvatar,
+        );
+        ref.read(currentUserProvider.notifier).state = updated;
+      }
 
-    if (mounted) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -361,6 +366,24 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           // No route in history
         }
       }
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Gagal memperbarui profil. Silakan coba lagi.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
     }
   }
 

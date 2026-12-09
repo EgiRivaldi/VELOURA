@@ -1,15 +1,53 @@
-import 'dart:convert';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/services/device_image_picker.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/widgets/app_text_field.dart';
 import '../../core/widgets/primary_button.dart';
+import '../../core/widgets/product_image_widget.dart';
+import '../../data/models/category_model.dart';
 import '../../data/models/product_model.dart';
+import '../../data/models/product_variant_model.dart';
+import '../customer/providers/product_provider.dart';
 import 'providers/admin_product_provider.dart';
 
+class _EditableVariantRow {
+  String idVariant;
+  final TextEditingController colorController;
+  final TextEditingController sizeController;
+  final TextEditingController skuController;
+  final TextEditingController stockController;
+  int reservedStock;
+  bool isActive;
+
+  _EditableVariantRow({
+    this.idVariant = '',
+    String color = 'Hitam',
+    String size = 'One Size',
+    String sku = '',
+    int stock = 5,
+    this.reservedStock = 0,
+    this.isActive = true,
+  })  : colorController = TextEditingController(text: color),
+        sizeController = TextEditingController(text: size),
+        skuController = TextEditingController(text: sku),
+        stockController = TextEditingController(text: stock.toString());
+
+  void dispose() {
+    colorController.dispose();
+    sizeController.dispose();
+    skuController.dispose();
+    stockController.dispose();
+  }
+}
+
 class AddProductScreen extends ConsumerStatefulWidget {
-  const AddProductScreen({super.key});
+  final String? productId;
+
+  const AddProductScreen({super.key, this.productId});
+
+  bool get isEditMode => productId != null && productId!.isNotEmpty;
 
   @override
   ConsumerState<AddProductScreen> createState() => _AddProductScreenState();
@@ -21,103 +59,237 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   final _nameController = TextEditingController();
   final _priceController = TextEditingController();
   final _originalPriceController = TextEditingController();
-  final _stockController = TextEditingController(text: '10');
-  final _colorsController = TextEditingController(text: 'Hitam, Pink Salem, Krem');
-  final _sizesController = TextEditingController(text: 'One Size');
   final _descController = TextEditingController();
 
-  String _selectedCategoryId = 'cat_tas';
-  String _selectedCategoryName = 'Tas';
-  String? _pickedImageBase64;
-  bool _isPopular = true;
+  final List<_EditableVariantRow> _variantRows = [];
+
+  String? _selectedCategoryId;
+  String _selectedCategoryName = '';
+  String _uploadedImageUrl = '';
+  Uint8List? _localPreviewBytes;
   bool _isAvailable = true;
   bool _isLoading = false;
-
-  final List<Map<String, String>> _categories = const [
-    {'id': 'cat_tas', 'name': 'Tas', 'icon': '👜'},
-    {'id': 'cat_sepatu', 'name': 'Sepatu', 'icon': '👠'},
-    {'id': 'cat_sandal', 'name': 'Sandal', 'icon': '👡'},
-    {'id': 'cat_dompet', 'name': 'Dompet', 'icon': '👛'},
-  ];
+  bool _isUploadingImage = false;
+  bool _isInitialFetching = false;
+  String? _loadError;
 
   final List<String> _quickColors = const [
     'Hitam',
-    'Pink',
-    'Salem',
+    'Pink Nude',
     'Krem',
     'Cokelat',
     'Putih',
     'Maroon',
-    'Mocca',
+    'Moka',
   ];
 
   final List<String> _shoeSizes = const ['36', '37', '38', '39', '40', '41'];
-  final Set<String> _selectedShoeSizes = {'37', '38', '39', '40'};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isEditMode) {
+      _loadExistingProduct();
+    } else {
+      _variantRows.add(
+        _EditableVariantRow(color: 'Hitam', size: 'One Size', stock: 10),
+      );
+    }
+  }
+
+  Future<void> _loadExistingProduct() async {
+    setState(() {
+      _isInitialFetching = true;
+      _loadError = null;
+    });
+
+    try {
+      final repo = ref.read(productRepositoryProvider);
+      final product = await repo.getAdminProductById(widget.productId!);
+      if (!mounted) return;
+
+      if (product == null) {
+        setState(() {
+          _isInitialFetching = false;
+          _loadError = 'Produk tidak ditemukan di server.';
+        });
+        return;
+      }
+
+      _nameController.text = product.productName;
+      _priceController.text = product.price.toString();
+      _originalPriceController.text = product.originalPrice?.toString() ?? '';
+      _descController.text = product.description;
+      _selectedCategoryId = product.idCategory;
+      _selectedCategoryName = product.categoryName ?? '';
+      _uploadedImageUrl = product.imageUrl;
+      _isAvailable = product.isAvailable;
+
+      for (final row in _variantRows) {
+        row.dispose();
+      }
+      _variantRows.clear();
+
+      if (product.variants.isNotEmpty) {
+        for (final v in product.variants) {
+          _variantRows.add(
+            _EditableVariantRow(
+              idVariant: v.idVariant,
+              color: v.color,
+              size: v.size,
+              sku: v.sku,
+              stock: v.stock,
+              reservedStock: v.reservedStock,
+              isActive: v.isActive,
+            ),
+          );
+        }
+      } else {
+        _variantRows.add(
+          _EditableVariantRow(
+            color: product.colorList.first,
+            size: product.sizeList.first,
+            stock: product.stock,
+          ),
+        );
+      }
+
+      setState(() => _isInitialFetching = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isInitialFetching = false;
+        _loadError = 'Gagal memuat detail produk: $e';
+      });
+    }
+  }
 
   @override
   void dispose() {
     _nameController.dispose();
     _priceController.dispose();
     _originalPriceController.dispose();
-    _stockController.dispose();
-    _colorsController.dispose();
-    _sizesController.dispose();
     _descController.dispose();
+    for (final row in _variantRows) {
+      row.dispose();
+    }
     super.dispose();
   }
 
-  void _onCategoryChanged(String id, String name) {
-    setState(() {
-      _selectedCategoryId = id;
-      _selectedCategoryName = name;
-      if (id == 'cat_tas' || id == 'cat_dompet') {
-        _sizesController.text = 'One Size';
-      } else {
-        _sizesController.text = _selectedShoeSizes.join(', ');
-      }
-    });
+  String _emojiForCategory(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('tas')) return '👜';
+    if (lower.contains('sepatu')) return '👠';
+    if (lower.contains('sandal')) return '👡';
+    if (lower.contains('dompet')) return '👛';
+    return '✨';
   }
 
-  void _toggleShoeSize(String size) {
+  bool get _isFootwearCategory {
+    final lower = _selectedCategoryName.toLowerCase();
+    return lower.contains('sepatu') || lower.contains('sandal');
+  }
+
+  void _onCategoryChanged(CategoryModel cat) {
     setState(() {
-      if (_selectedShoeSizes.contains(size)) {
-        if (_selectedShoeSizes.length > 1) {
-          _selectedShoeSizes.remove(size);
+      _selectedCategoryId = cat.idCategory;
+      _selectedCategoryName = cat.categoryName;
+      if (!widget.isEditMode && _variantRows.length == 1) {
+        final lower = cat.categoryName.toLowerCase();
+        if (lower.contains('sepatu') || lower.contains('sandal')) {
+          if (_variantRows.first.sizeController.text.trim() == 'One Size') {
+            _variantRows.first.sizeController.text = '38';
+          }
+        } else {
+          if (_shoeSizes.contains(_variantRows.first.sizeController.text.trim())) {
+            _variantRows.first.sizeController.text = 'One Size';
+          }
         }
-      } else {
-        _selectedShoeSizes.add(size);
       }
-      final sorted = _selectedShoeSizes.toList()..sort();
-      _sizesController.text = sorted.join(', ');
     });
   }
 
-  void _addQuickColor(String color) {
-    final current = _colorsController.text.trim();
-    if (current.isEmpty) {
-      _colorsController.text = color;
-    } else {
-      final list = current.split(',').map((c) => c.trim()).toList();
-      if (!list.contains(color)) {
-        list.add(color);
-        _colorsController.text = list.join(', ');
-      }
-    }
+  void _addVariantRow({String? color, String? size}) {
+    setState(() {
+      _variantRows.add(
+        _EditableVariantRow(
+          color: color ?? 'Pink Nude',
+          size: size ?? (_isFootwearCategory ? '38' : 'One Size'),
+          stock: 5,
+        ),
+      );
+    });
   }
 
-  Future<void> _pickImage() async {
+  void _removeVariantRow(int index) {
+    if (_variantRows.length <= 1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Produk minimal harus memiliki 1 varian.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    final target = _variantRows[index];
+    if (target.reservedStock > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'Varian ${target.colorController.text}/${target.sizeController.text} masih memiliki ${target.reservedStock} stok reservasi aktif dan tidak dapat dihapus.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      final removed = _variantRows.removeAt(index);
+      removed.dispose();
+    });
+  }
+
+  Future<void> _pickAndUploadImage() async {
     final messenger = ScaffoldMessenger.of(context);
-    final picked = await DeviceImagePicker.pickImage(fromCamera: false);
+    final picked = await DeviceImagePicker.pickImageFile(fromCamera: false);
+    if (!mounted || picked == null) return;
+
+    setState(() {
+      _isUploadingImage = true;
+      _localPreviewBytes = picked.bytes;
+    });
+
+    final uploaded = await ref
+        .read(adminProductListProvider.notifier)
+        .uploadProductImage(bytes: picked.bytes, filename: picked.filename);
+
     if (!mounted) return;
-    if (picked != null && picked.isNotEmpty) {
+    setState(() => _isUploadingImage = false);
+
+    if (uploaded != null) {
       setState(() {
-        _pickedImageBase64 = picked;
+        _uploadedImageUrl = uploaded.imageUrl.isNotEmpty
+            ? uploaded.imageUrl
+            : uploaded.path;
       });
       messenger.showSnackBar(
         const SnackBar(
-          content: Text('Foto produk dari perangkat berhasil dipilih!'),
+          content: Text('Foto produk berhasil diunggah ke server VELOURA.'),
           backgroundColor: AppColors.primary,
           duration: Duration(seconds: 2),
+        ),
+      );
+    } else {
+      final errMsg = ref.read(adminProductListProvider.notifier).lastErrorMessage ??
+          'Gagal mengunggah foto produk. Pastikan file berformat JPG, PNG, atau WebP (maks. 5 MB).';
+      setState(() => _localPreviewBytes = null);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(errMsg),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -126,110 +298,236 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
   Future<void> _handleSave() async {
     if (!_formKey.currentState!.validate()) return;
 
-    final price = int.tryParse(_priceController.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-    if (price <= 0) {
+    if (_selectedCategoryId == null || _selectedCategoryId!.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('Harga jual harus lebih besar dari Rp 0'),
+          content: Text('Silakan pilih kategori produk terlebih dahulu.'),
           backgroundColor: AppColors.error,
         ),
       );
       return;
     }
 
-    final stock = int.tryParse(_stockController.text.replaceAll(RegExp(r'[^0-9]'), '')) ?? 0;
-    final origPriceText = _originalPriceController.text.replaceAll(RegExp(r'[^0-9]'), '');
-    final originalPrice = origPriceText.isNotEmpty ? int.tryParse(origPriceText) : null;
+    final price =
+        int.tryParse(_priceController.text.replaceAll(RegExp(r'[^0-9]'), '')) ??
+            -1;
+    if (price < 0) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Harga jual harus berupa bilangan bulat non-negatif.'),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
-    setState(() => _isLoading = true);
-    await Future.delayed(const Duration(milliseconds: 500));
+    final origPriceText =
+        _originalPriceController.text.replaceAll(RegExp(r'[^0-9]'), '');
+    final originalPrice =
+        origPriceText.isNotEmpty ? int.tryParse(origPriceText) : null;
+    if (originalPrice != null && originalPrice <= price) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Harga coret (sebelum diskon) harus lebih tinggi dari harga jual.',
+          ),
+          backgroundColor: AppColors.error,
+        ),
+      );
+      return;
+    }
 
-    final timestamp = DateTime.now().millisecondsSinceEpoch;
-    final defaultPlaceholder = _selectedCategoryId == 'cat_tas'
-        ? 'assets/images/placeholder_bag.png'
-        : _selectedCategoryId == 'cat_sepatu'
-            ? 'assets/images/placeholder_shoes.png'
-            : _selectedCategoryId == 'cat_sandal'
-                ? 'assets/images/placeholder_sandals.png'
-                : 'assets/images/placeholder_wallet.png';
+    // Validasi varian & deteksi duplikasi di sisi klien sebelum kirim ke server
+    final variants = <ProductVariantModel>[];
+    final seenPairs = <String>{};
+    for (int i = 0; i < _variantRows.length; i++) {
+      final row = _variantRows[i];
+      final color = row.colorController.text.trim();
+      final size = row.sizeController.text.trim();
+      final sku = row.skuController.text.trim();
+      final stock = int.tryParse(row.stockController.text.trim()) ?? -1;
 
-    final newProduct = ProductModel(
-      idProduct: 'prd_${_selectedCategoryId}_$timestamp',
-      idCategory: _selectedCategoryId,
+      if (color.isEmpty || size.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Warna dan ukuran pada Varian #${i + 1} wajib diisi.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      if (stock < 0) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Stok Varian #${i + 1} tidak boleh negatif.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      if (stock < row.reservedStock) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Stok Varian $color / $size tidak boleh lebih kecil dari reservasi aktif (${row.reservedStock}).',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+
+      final key = '${color.toLowerCase()}|${size.toLowerCase()}';
+      if (seenPairs.contains(key)) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Kombinasi warna "$color" dan ukuran "$size" duplikat.',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+        return;
+      }
+      seenPairs.add(key);
+
+      variants.add(
+        ProductVariantModel(
+          idVariant: row.idVariant,
+          idProduct: widget.productId ?? '',
+          sku: sku,
+          size: size,
+          color: color,
+          stock: stock,
+          reservedStock: row.reservedStock,
+          isActive: row.isActive,
+        ),
+      );
+    }
+
+    final totalStock = variants
+        .where((v) => v.isActive)
+        .fold<int>(0, (sum, v) => sum + v.stock);
+    final sizesCsv = variants.map((v) => v.size).toSet().join(', ');
+    final colorsCsv = variants.map((v) => v.color).toSet().join(', ');
+
+    final payload = ProductModel(
+      idProduct: widget.productId ?? '',
+      idCategory: _selectedCategoryId!,
       categoryName: _selectedCategoryName,
       productName: _nameController.text.trim(),
       price: price,
       originalPrice: originalPrice,
-      stock: stock,
-      sizes: _sizesController.text.trim().isEmpty ? 'One Size' : _sizesController.text.trim(),
-      colors: _colorsController.text.trim().isEmpty ? 'Default' : _colorsController.text.trim(),
-      description: _descController.text.trim().isEmpty
-          ? 'Koleksi fashion wanita berkualitas premium di toko VELOURA.'
-          : _descController.text.trim(),
-      imageUrl: _pickedImageBase64 ?? defaultPlaceholder,
-      isAvailable: _isAvailable && stock > 0,
+      stock: totalStock,
+      sizes: sizesCsv,
+      colors: colorsCsv,
+      description: _descController.text.trim(),
+      imageUrl: _uploadedImageUrl,
+      isAvailable: _isAvailable,
       updatedAt: DateTime.now(),
-      rating: 4.9,
-      reviewCount: 0,
-      isPopular: _isPopular,
+      variants: variants,
     );
 
-    final success = await ref.read(adminProductListProvider.notifier).addProduct(newProduct);
+    setState(() => _isLoading = true);
 
-    if (mounted) {
-      setState(() => _isLoading = false);
-      if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Row(
-              children: [
-                const Icon(Icons.check_circle, color: AppColors.white),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    'Produk "${newProduct.productName}" berhasil ditambahkan!',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+    final notifier = ref.read(adminProductListProvider.notifier);
+    final success = widget.isEditMode
+        ? await notifier.updateProduct(payload)
+        : await notifier.addProduct(payload);
+
+    if (!mounted) return;
+    setState(() => _isLoading = false);
+
+    if (success) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Row(
+            children: [
+              const Icon(Icons.check_circle, color: AppColors.white),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  widget.isEditMode
+                      ? 'Produk "${payload.productName}" berhasil diperbarui.'
+                      : 'Produk "${payload.productName}" berhasil disimpan ke database.',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                 ),
-              ],
-            ),
-            backgroundColor: AppColors.primary,
-            behavior: SnackBarBehavior.floating,
+              ),
+            ],
           ),
-        );
-        Navigator.pop(context);
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal menambahkan produk. Silakan coba lagi.'),
-            backgroundColor: AppColors.error,
-          ),
-        );
-      }
+          backgroundColor: AppColors.primary,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      Navigator.pop(context, true);
+    } else {
+      final errMsg = notifier.lastErrorMessage ??
+          'Gagal menyimpan produk ke server. Periksa input atau koneksi backend.';
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(errMsg),
+          backgroundColor: AppColors.error,
+          duration: const Duration(seconds: 4),
+        ),
+      );
     }
   }
 
   Widget _buildImagePreview() {
-    if (_pickedImageBase64 != null) {
-      try {
-        final content = _pickedImageBase64!.contains('base64,')
-            ? _pickedImageBase64!.split('base64,').last
-            : _pickedImageBase64!;
-        final bytes = base64Decode(content.trim());
-        return ClipRRect(
-          borderRadius: BorderRadius.circular(16),
-          child: Image.memory(
-            bytes,
-            width: double.infinity,
-            height: 180,
-            fit: BoxFit.cover,
+    if (_localPreviewBytes != null) {
+      return Stack(
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(16),
+            child: Image.memory(
+              _localPreviewBytes!,
+              width: double.infinity,
+              height: 190,
+              fit: BoxFit.cover,
+            ),
           ),
-        );
-      } catch (_) {}
+          if (_isUploadingImage)
+            Positioned.fill(
+              child: Container(
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  borderRadius: BorderRadius.circular(16),
+                ),
+                child: const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      CircularProgressIndicator(color: AppColors.white),
+                      SizedBox(height: 8),
+                      Text(
+                        'Mengunggah foto ke server...',
+                        style: TextStyle(color: AppColors.white, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+        ],
+      );
     }
 
-    // Default Banner Visual
+    if (_uploadedImageUrl.isNotEmpty) {
+      return SizedBox(
+        width: double.infinity,
+        height: 190,
+        child: ProductImageWidget(
+          imageUrl: _uploadedImageUrl,
+          category: _selectedCategoryName,
+          iconSize: 48,
+          borderRadius: BorderRadius.circular(16),
+        ),
+      );
+    }
+
     return Container(
       width: double.infinity,
       height: 160,
@@ -238,7 +536,6 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
           color: AppColors.primary.withValues(alpha: 0.3),
-          style: BorderStyle.solid,
         ),
       ),
       child: Column(
@@ -258,15 +555,15 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
           ),
           const SizedBox(height: 10),
           const Text(
-            'Klik tombol di bawah untuk memilih foto produk',
+            'Pilih foto produk untuk diunggah ke server',
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
               color: AppColors.primary,
             ),
           ),
-          Text(
-            'Format: JPG, PNG, WEBP dari perangkat Anda',
+          const Text(
+            'Format: JPEG, PNG, WebP (Maks. 5 MB)',
             style: TextStyle(fontSize: 11, color: AppColors.grey500),
           ),
         ],
@@ -276,282 +573,458 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final isShoeCategory =
-        _selectedCategoryId == 'cat_sepatu' || _selectedCategoryId == 'cat_sandal';
+    final categoriesAsync = ref.watch(categoriesListProvider);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Tambah Produk Baru'),
+        title: Text(widget.isEditMode ? 'Edit Produk' : 'Tambah Produk Baru'),
         centerTitle: true,
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Form(
-          key: _formKey,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // 1. Bagian Foto Produk
-              _buildSectionHeader('1. Foto Produk'),
-              _buildImagePreview(),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: _pickImage,
-                      icon: const Icon(Icons.file_upload_outlined),
-                      label: const Text('Pilih dari Perangkat'),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: AppColors.primary,
-                        side: const BorderSide(color: AppColors.primary),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(12),
+      body: _isInitialFetching
+          ? const Center(
+              child: CircularProgressIndicator(color: AppColors.primary),
+            )
+          : _loadError != null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: AppColors.error,
+                          size: 48,
                         ),
-                      ),
+                        const SizedBox(height: 12),
+                        Text(_loadError!, textAlign: TextAlign.center),
+                        const SizedBox(height: 14),
+                        ElevatedButton(
+                          onPressed: _loadExistingProduct,
+                          child: const Text('Coba Lagi'),
+                        ),
+                      ],
                     ),
                   ),
-                  if (_pickedImageBase64 != null) ...[
-                    const SizedBox(width: 8),
-                    IconButton(
-                      icon: const Icon(Icons.delete_outline, color: AppColors.error),
-                      tooltip: 'Hapus Foto',
-                      onPressed: () => setState(() => _pickedImageBase64 = null),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 20),
+                )
+              : SingleChildScrollView(
+                  padding: const EdgeInsets.all(16),
+                  child: Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // 1. Foto Produk (Real Multipart Upload ke Laravel)
+                        _buildSectionHeader('1. Foto Produk'),
+                        _buildImagePreview(),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: _isUploadingImage
+                                    ? null
+                                    : _pickAndUploadImage,
+                                icon: const Icon(Icons.file_upload_outlined),
+                                label: Text(
+                                  _isUploadingImage
+                                      ? 'Mengunggah...'
+                                      : (_uploadedImageUrl.isNotEmpty
+                                          ? 'Ganti Foto Produk'
+                                          : 'Unggah Foto dari Perangkat'),
+                                ),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: AppColors.primary,
+                                  side: const BorderSide(
+                                      color: AppColors.primary),
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 12),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            if (_uploadedImageUrl.isNotEmpty ||
+                                _localPreviewBytes != null) ...[
+                              const SizedBox(width: 8),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.delete_outline,
+                                  color: AppColors.error,
+                                ),
+                                tooltip: 'Kosongkan Foto',
+                                onPressed: _isUploadingImage
+                                    ? null
+                                    : () => setState(() {
+                                          _uploadedImageUrl = '';
+                                          _localPreviewBytes = null;
+                                        }),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 20),
 
-              // 2. Kategori Produk
-              _buildSectionHeader('2. Kategori Produk'),
-              Row(
-                children: _categories.map((cat) {
-                  final isSelected = _selectedCategoryId == cat['id'];
-                  return Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4),
-                      child: InkWell(
-                        onTap: () => _onCategoryChanged(cat['id']!, cat['name']!),
-                        borderRadius: BorderRadius.circular(12),
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: isSelected ? AppColors.primary : AppColors.lightPink,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: isSelected
-                                  ? AppColors.primary
-                                  : AppColors.secondary.withValues(alpha: 0.3),
+                        // 2. Kategori Produk (Dinamis dari MariaDB)
+                        _buildSectionHeader('2. Kategori Produk'),
+                        categoriesAsync.when(
+                          loading: () => const Padding(
+                            padding: EdgeInsets.symmetric(vertical: 12),
+                            child: Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
                             ),
                           ),
-                          child: Column(
+                          error: (err, _) => Column(
                             children: [
-                              Text(cat['icon']!, style: const TextStyle(fontSize: 20)),
-                              const SizedBox(height: 4),
                               Text(
-                                cat['name']!,
-                                style: TextStyle(
+                                'Gagal memuat kategori dari server: $err',
+                                style: const TextStyle(
+                                  color: AppColors.error,
                                   fontSize: 12,
-                                  fontWeight: FontWeight.bold,
-                                  color: isSelected ? AppColors.white : AppColors.darkText,
                                 ),
+                              ),
+                              TextButton.icon(
+                                onPressed: () =>
+                                    ref.invalidate(categoriesListProvider),
+                                icon: const Icon(Icons.refresh, size: 16),
+                                label: const Text('Muat Ulang Kategori'),
                               ),
                             ],
                           ),
+                          data: (categories) {
+                            if (categories.isEmpty) {
+                              return const Text(
+                                'Belum ada kategori di database.',
+                                style: TextStyle(color: AppColors.error),
+                              );
+                            }
+                            if (_selectedCategoryId == null) {
+                              WidgetsBinding.instance.addPostFrameCallback((_) {
+                                if (mounted && _selectedCategoryId == null) {
+                                  _onCategoryChanged(categories.first);
+                                }
+                              });
+                            }
+                            return Wrap(
+                              spacing: 8,
+                              runSpacing: 8,
+                              children: categories.map((cat) {
+                                final isSelected =
+                                    _selectedCategoryId == cat.idCategory;
+                                return InkWell(
+                                  onTap: () => _onCategoryChanged(cat),
+                                  borderRadius: BorderRadius.circular(12),
+                                  child: Container(
+                                    width: 84,
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 10,
+                                      horizontal: 8,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? AppColors.primary
+                                          : AppColors.lightPink,
+                                      borderRadius: BorderRadius.circular(12),
+                                      border: Border.all(
+                                        color: isSelected
+                                            ? AppColors.primary
+                                            : AppColors.secondary
+                                                .withValues(alpha: 0.3),
+                                      ),
+                                    ),
+                                    child: Column(
+                                      children: [
+                                        Text(
+                                          _emojiForCategory(cat.categoryName),
+                                          style: const TextStyle(fontSize: 20),
+                                        ),
+                                        const SizedBox(height: 4),
+                                        Text(
+                                          cat.categoryName,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            fontWeight: FontWeight.bold,
+                                            color: isSelected
+                                                ? AppColors.white
+                                                : AppColors.darkText,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              }).toList(),
+                            );
+                          },
                         ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
+                        const SizedBox(height: 20),
 
-              // 3. Nama Produk
-              _buildSectionHeader('3. Informasi Dasar'),
-              AppTextField(
-                controller: _nameController,
-                labelText: 'Nama Produk',
-                hintText: 'Contoh: Claire Shoulder Bag Premium',
-                prefixIcon: Icons.shopping_bag_outlined,
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return 'Nama produk wajib diisi';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 14),
+                        // 3. Informasi Dasar
+                        _buildSectionHeader('3. Informasi Dasar'),
+                        AppTextField(
+                          controller: _nameController,
+                          labelText: 'Nama Produk',
+                          hintText: 'Contoh: Claire Shoulder Bag Premium',
+                          prefixIcon: Icons.shopping_bag_outlined,
+                          validator: (val) {
+                            if (val == null || val.trim().length < 2) {
+                              return 'Nama produk minimal 2 karakter';
+                            }
+                            return null;
+                          },
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AppTextField(
+                                controller: _priceController,
+                                labelText: 'Harga Jual (Rp)',
+                                hintText: '249000',
+                                keyboardType: TextInputType.number,
+                                prefixIcon: Icons.payments_outlined,
+                                validator: (val) {
+                                  if (val == null || val.trim().isEmpty) {
+                                    return 'Harga jual wajib diisi';
+                                  }
+                                  final parsed = int.tryParse(
+                                    val.replaceAll(RegExp(r'[^0-9]'), ''),
+                                  );
+                                  if (parsed == null || parsed < 0) {
+                                    return 'Harga tidak valid';
+                                  }
+                                  return null;
+                                },
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: AppTextField(
+                                controller: _originalPriceController,
+                                labelText: 'Harga Coret (Opsional)',
+                                hintText: '320000',
+                                keyboardType: TextInputType.number,
+                                prefixIcon: Icons.local_offer_outlined,
+                                helperText: 'Harus > harga jual jika diisi',
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
 
-              // 4. Harga Jual & Harga Coret
-              Row(
-                children: [
-                  Expanded(
-                    child: AppTextField(
-                      controller: _priceController,
-                      labelText: 'Harga Jual (Rp)',
-                      hintText: '249000',
-                      keyboardType: TextInputType.number,
-                      prefixIcon: Icons.payments_outlined,
-                      validator: (val) {
-                        if (val == null || val.trim().isEmpty) {
-                          return 'Harga jual wajib diisi';
-                        }
-                        return null;
-                      },
+                        // 4. Varian & Stok Fisik (tersimpan di tabel product_variants)
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            _buildSectionHeader('4. Varian & Stok Fisik'),
+                            TextButton.icon(
+                              onPressed: () => _addVariantRow(),
+                              icon: const Icon(Icons.add_circle_outline,
+                                  size: 18),
+                              label: const Text('Tambah Varian'),
+                            ),
+                          ],
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: _quickColors.map((color) {
+                            return ActionChip(
+                              label: Text(
+                                '+ Varian $color',
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  color: AppColors.primary,
+                                ),
+                              ),
+                              backgroundColor: AppColors.lightPink,
+                              side: BorderSide.none,
+                              onPressed: () => _addVariantRow(color: color),
+                            );
+                          }).toList(),
+                        ),
+                        const SizedBox(height: 10),
+                        ...List.generate(_variantRows.length, (index) {
+                          final row = _variantRows[index];
+                          return Card(
+                            margin: const EdgeInsets.only(bottom: 10),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              side: BorderSide(
+                                color: AppColors.grey300.withValues(alpha: 0.7),
+                              ),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'Varian #${index + 1}',
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 13,
+                                          color: AppColors.darkText,
+                                        ),
+                                      ),
+                                      if (row.reservedStock > 0) ...[
+                                        const SizedBox(width: 8),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                            vertical: 2,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: AppColors.lightPink,
+                                            borderRadius:
+                                                BorderRadius.circular(6),
+                                          ),
+                                          child: Text(
+                                            'Reservasi: ${row.reservedStock}',
+                                            style: const TextStyle(
+                                              fontSize: 10,
+                                              color: AppColors.primary,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                      const Spacer(),
+                                      IconButton(
+                                        tooltip: 'Hapus Varian',
+                                        icon: const Icon(
+                                          Icons.close,
+                                          size: 18,
+                                          color: AppColors.error,
+                                        ),
+                                        onPressed: () =>
+                                            _removeVariantRow(index),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: row.colorController,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Warna',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: row.sizeController,
+                                          decoration: InputDecoration(
+                                            labelText: 'Ukuran',
+                                            hintText: _isFootwearCategory
+                                                ? '38'
+                                                : 'One Size',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        flex: 2,
+                                        child: TextFormField(
+                                          controller: row.skuController,
+                                          decoration: const InputDecoration(
+                                            labelText: 'SKU (Opsional)',
+                                            hintText: 'Otomatis jika kosong',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Expanded(
+                                        child: TextFormField(
+                                          controller: row.stockController,
+                                          keyboardType: TextInputType.number,
+                                          decoration: const InputDecoration(
+                                            labelText: 'Stok Fisik',
+                                            isDense: true,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                          );
+                        }),
+                        const SizedBox(height: 16),
+
+                        // 5. Deskripsi Produk
+                        _buildSectionHeader('5. Deskripsi Produk'),
+                        AppTextField(
+                          controller: _descController,
+                          labelText: 'Deskripsi & Spesifikasi Produk',
+                          hintText:
+                              'Jelaskan bahan material, dimensi, dan detail produk untuk pelanggan...',
+                          maxLines: 4,
+                          prefixIcon: Icons.description_outlined,
+                        ),
+                        const SizedBox(height: 20),
+
+                        // 6. Visibilitas di Katalog
+                        _buildSectionHeader('6. Visibilitas di Katalog'),
+                        Card(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                            side: BorderSide(
+                              color: AppColors.grey300.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          child: SwitchListTile(
+                            secondary: Icon(
+                              _isAvailable
+                                  ? Icons.check_circle_outline
+                                  : Icons.visibility_off_outlined,
+                              color: _isAvailable
+                                  ? AppColors.success
+                                  : AppColors.grey500,
+                            ),
+                            title: const Text('Status Produk Aktif'),
+                            subtitle: Text(
+                              _isAvailable
+                                  ? 'Tampil pada katalog Customer VELOURA'
+                                  : 'Disembunyikan dari katalog Customer (data tetap aman)',
+                            ),
+                            value: _isAvailable,
+                            onChanged: (val) =>
+                                setState(() => _isAvailable = val),
+                          ),
+                        ),
+                        const SizedBox(height: 28),
+                        PrimaryButton(
+                          text: widget.isEditMode
+                              ? 'Simpan Perubahan Produk'
+                              : 'Simpan & Publikasikan Produk',
+                          icon: widget.isEditMode
+                              ? Icons.save_outlined
+                              : Icons.publish_outlined,
+                          isLoading: _isLoading,
+                          onPressed: _isUploadingImage ? null : _handleSave,
+                        ),
+                        const SizedBox(height: 24),
+                      ],
                     ),
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: AppTextField(
-                      controller: _originalPriceController,
-                      labelText: 'Harga Coret/Promo (Rp)',
-                      hintText: '320000',
-                      keyboardType: TextInputType.number,
-                      prefixIcon: Icons.local_offer_outlined,
-                      helperText: 'Opsional: untuk diskon %',
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-
-              // 5. Stok Fisik
-              AppTextField(
-                controller: _stockController,
-                labelText: 'Jumlah Stok Fisik di Toko',
-                hintText: '10',
-                keyboardType: TextInputType.number,
-                prefixIcon: Icons.inventory_outlined,
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return 'Stok wajib diisi';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 20),
-
-              // 6. Varian Warna
-              _buildSectionHeader('4. Varian Warna'),
-              AppTextField(
-                controller: _colorsController,
-                labelText: 'Pilihan Warna (Pisahkan dengan koma)',
-                hintText: 'Hitam, Pink Salem, Krem',
-                prefixIcon: Icons.palette_outlined,
-                validator: (val) {
-                  if (val == null || val.trim().isEmpty) {
-                    return 'Minimal sertakan 1 pilihan warna';
-                  }
-                  return null;
-                },
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 4,
-                children: _quickColors.map((color) {
-                  return ActionChip(
-                    label: Text(
-                      '+ $color',
-                      style: const TextStyle(fontSize: 11, color: AppColors.primary),
-                    ),
-                    backgroundColor: AppColors.lightPink,
-                    side: BorderSide.none,
-                    onPressed: () => _addQuickColor(color),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-
-              // 7. Pilihan Ukuran
-              _buildSectionHeader('5. Pilihan Ukuran'),
-              if (isShoeCategory) ...[
-                const Text(
-                  'Pilih ukuran sepatu/sandal yang tersedia:',
-                  style: TextStyle(fontSize: 12, color: AppColors.grey700),
                 ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  children: _shoeSizes.map((size) {
-                    final isSelected = _selectedShoeSizes.contains(size);
-                    return FilterChip(
-                      label: Text(size),
-                      selected: isSelected,
-                      selectedColor: AppColors.primary,
-                      checkmarkColor: AppColors.white,
-                      labelStyle: TextStyle(
-                        color: isSelected ? AppColors.white : AppColors.darkText,
-                        fontWeight: FontWeight.bold,
-                      ),
-                      onSelected: (_) => _toggleShoeSize(size),
-                    );
-                  }).toList(),
-                ),
-                const SizedBox(height: 8),
-              ],
-              AppTextField(
-                controller: _sizesController,
-                labelText: 'Ukuran yang Diterapkan',
-                hintText: 'One Size atau 36, 37, 38, 39',
-                prefixIcon: Icons.straighten_outlined,
-              ),
-              const SizedBox(height: 20),
-
-              // 8. Deskripsi Produk
-              _buildSectionHeader('6. Deskripsi Produk'),
-              AppTextField(
-                controller: _descController,
-                labelText: 'Deskripsi & Spesifikasi Produk',
-                hintText:
-                    'Jelaskan bahan material, ukuran dimensi, kompartemen, dan detail produk untuk pelanggan...',
-                maxLines: 4,
-                prefixIcon: Icons.description_outlined,
-              ),
-              const SizedBox(height: 20),
-
-              // 9. Status & Rekomendasi
-              _buildSectionHeader('7. Visibilitas di Toko'),
-              Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: AppColors.grey300.withValues(alpha: 0.5)),
-                ),
-                child: Column(
-                  children: [
-                    SwitchListTile(
-                      secondary: const Icon(Icons.star_outline, color: AppColors.primary),
-                      title: const Text('Rekomendasi di Beranda Customer'),
-                      subtitle: const Text('Tampilkan di seksi "Rekomendasi Pilihan"'),
-                      value: _isPopular,
-                      onChanged: (val) => setState(() => _isPopular = val),
-                    ),
-                    const Divider(height: 1),
-                    SwitchListTile(
-                      secondary: const Icon(Icons.check_circle_outline, color: AppColors.success),
-                      title: const Text('Status Produk Aktif'),
-                      subtitle: const Text('Dapat langsung dilihat dan dipesan oleh pelanggan'),
-                      value: _isAvailable,
-                      onChanged: (val) => setState(() => _isAvailable = val),
-                    ),
-                  ],
-                ),
-              ),
-
-              const SizedBox(height: 32),
-              PrimaryButton(
-                text: 'Simpan & Publikasikan Produk',
-                icon: Icons.publish_outlined,
-                isLoading: _isLoading,
-                onPressed: _handleSave,
-              ),
-              const SizedBox(height: 24),
-            ],
-          ),
-        ),
-      ),
     );
   }
 
@@ -569,4 +1042,3 @@ class _AddProductScreenState extends ConsumerState<AddProductScreen> {
     );
   }
 }
-

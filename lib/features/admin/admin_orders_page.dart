@@ -5,6 +5,7 @@ import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/empty_state.dart';
 import '../../../core/widgets/product_image_widget.dart';
 import '../../../data/models/order_model.dart';
+import '../../../data/repositories/api_order_repository.dart';
 import 'providers/admin_order_provider.dart';
 
 class AdminOrdersPage extends ConsumerStatefulWidget {
@@ -17,6 +18,7 @@ class AdminOrdersPage extends ConsumerStatefulWidget {
 class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
   final TextEditingController _pickupCodeController = TextEditingController();
   bool _isValidatingCode = false;
+  final Set<String> _markingReadyIds = {};
 
   @override
   void dispose() {
@@ -38,13 +40,14 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
 
     setState(() => _isValidatingCode = true);
     try {
-      final order = await ref
-          .read(adminOrderControllerProvider)
-          .validatePickupCode(code);
+      final controller = ref.read(adminOrderControllerProvider);
+      final validation = await controller.validatePickupCodeDetailed(code);
 
       if (!mounted) return;
 
-      if (order == null) {
+      if (validation == null) {
+        final msg = controller.lastErrorMessage ??
+            'Kode pickup "$code" tidak ditemukan atau pesanan belum berstatus "Siap Diambil".';
         showDialog(
           context: context,
           builder: (ctx) => AlertDialog(
@@ -54,12 +57,10 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
               children: [
                 Icon(Icons.error_outline, color: AppColors.error),
                 SizedBox(width: 8),
-                Text('Kode Tidak Valid'),
+                Text('Validasi Gagal'),
               ],
             ),
-            content: Text(
-              'Kode pickup "$code" tidak ditemukan atau pesanan belum berstatus "Siap Diambil".',
-            ),
+            content: Text(msg),
             actions: [
               TextButton(
                 onPressed: () => Navigator.of(ctx).pop(),
@@ -69,15 +70,18 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
           ),
         );
       } else {
-        // Tampilkan dialog verifikasi & konfirmasi penyerahan
-        _showHandoverConfirmationDialog(order);
+        // Tampilkan dialog verifikasi & konfirmasi penyerahan (validasi saja belum menyelesaikan pesanan)
+        _showHandoverConfirmationDialog(validation);
       }
     } finally {
       if (mounted) setState(() => _isValidatingCode = false);
     }
   }
 
-  void _showHandoverConfirmationDialog(OrderModel order) {
+  void _showHandoverConfirmationDialog(PickupValidationResult validation) {
+    final order = validation.order;
+    bool isCompleting = false;
+
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
@@ -85,240 +89,241 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (ctx) {
-        return Padding(
-          padding: EdgeInsets.fromLTRB(
-            20,
-            20,
-            20,
-            MediaQuery.of(ctx).viewInsets.bottom + 20,
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Center(
-                child: Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: AppColors.grey300,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
+        return StatefulBuilder(
+          builder: (ctx, setModalState) {
+            return Padding(
+              padding: EdgeInsets.fromLTRB(
+                20,
+                20,
+                20,
+                MediaQuery.of(ctx).viewInsets.bottom + 20,
               ),
-              const SizedBox(height: 16),
-              const Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Icon(Icons.verified_rounded,
-                      color: AppColors.success, size: 26),
-                  SizedBox(width: 10),
-                  Text(
-                    'Kode Pickup Cocok! ✅',
-                    style: TextStyle(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.darkText,
+                  Center(
+                    child: Container(
+                      width: 40,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: AppColors.grey300,
+                        borderRadius: BorderRadius.circular(2),
+                      ),
                     ),
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: [
+                      const Icon(Icons.verified_rounded,
+                          color: AppColors.success, size: 26),
+                      const SizedBox(width: 10),
+                      const Expanded(
+                        child: Text(
+                          'Kode Pengambilan Valid',
+                          style: TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.darkText,
+                          ),
+                        ),
+                      ),
+                      if (order.isSandbox)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFFF3E0),
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: const Color(0xFFFFB300)),
+                          ),
+                          child: const Text(
+                            'SANDBOX',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: Color(0xFFE65100),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: AppColors.background,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: AppColors.lightPink),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Invoice: ${order.invoiceNumber}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.bold,
+                            fontSize: 13,
+                            color: AppColors.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Nama Pelanggan: ${order.customerName}',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.darkText),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          'Status Pembayaran: ${order.paymentStatus.toUpperCase()} (${order.paymentMethod})',
+                          style: const TextStyle(
+                              fontSize: 12, color: AppColors.success),
+                        ),
+                        const Divider(height: 14, color: AppColors.grey300),
+                        Text(
+                          'Total Belanja: ${order.formattedTotalAmount}',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.darkText,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  const Text(
+                    'Daftar Barang yang Diserahkan:',
+                    style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                  ),
+                  const SizedBox(height: 8),
+                  ...order.items.map(
+                    (item) => Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.check,
+                              size: 16, color: AppColors.success),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              '${item.quantity}x ${item.productName} (${item.selectedColor}, ${item.selectedSize})',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  ElevatedButton.icon(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: AppColors.success,
+                      foregroundColor: AppColors.white,
+                      minimumSize: const Size(double.infinity, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: isCompleting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.white,
+                            ),
+                          )
+                        : const Icon(Icons.handshake_outlined),
+                    label: Text(
+                      isCompleting
+                          ? 'Memproses Penyerahan...'
+                          : 'Konfirmasi Penyerahan Barang (Selesai)',
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
+                    onPressed: isCompleting
+                        ? null
+                        : () async {
+                            setModalState(() => isCompleting = true);
+                            final controller =
+                                ref.read(adminOrderControllerProvider);
+                            final ok = await controller.completePickupHandover(
+                              idOrder: order.idOrder,
+                              pickupCode: validation.normalizedCode,
+                              confirmationToken: validation.confirmationToken,
+                            );
+
+                            if (!ctx.mounted) return;
+                            Navigator.of(ctx).pop();
+
+                            if (!mounted) return;
+                            if (ok) {
+                              _pickupCodeController.clear();
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Barang untuk ${order.customerName} berhasil diserahkan! Pesanan ${order.invoiceNumber} selesai.',
+                                  ),
+                                  backgroundColor: AppColors.success,
+                                ),
+                              );
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    controller.lastErrorMessage ??
+                                        'Gagal menyelesaikan penyerahan barang.',
+                                  ),
+                                  backgroundColor: AppColors.error,
+                                ),
+                              );
+                            }
+                          },
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
-              Container(
-                padding: const EdgeInsets.all(12),
-                decoration: BoxDecoration(
-                  color: AppColors.background,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: AppColors.lightPink),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'Invoice: ${order.invoiceNumber}',
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 13,
-                        color: AppColors.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      'Nama Pelanggan: ${order.customerName}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.darkText),
-                    ),
-                    Text(
-                      'No. HP: ${order.customerPhone}',
-                      style: const TextStyle(fontSize: 12, color: AppColors.grey700),
-                    ),
-                    const Divider(height: 14, color: AppColors.grey300),
-                    Text(
-                      'Total Belanja: ${order.formattedTotalAmount} (${order.paymentMethod})',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.darkText,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 14),
-              const Text(
-                'Daftar Barang yang Diserahkan:',
-                style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
-              ),
-              const SizedBox(height: 8),
-              ...order.items.map(
-                (item) => Padding(
-                  padding: const EdgeInsets.only(bottom: 6),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.check, size: 16, color: AppColors.success),
-                      const SizedBox(width: 6),
-                      Expanded(
-                        child: Text(
-                          '${item.quantity}x ${item.productName} (${item.selectedColor}, ${item.selectedSize})',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: 20),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.success,
-                  foregroundColor: AppColors.white,
-                  minimumSize: const Size(double.infinity, 48),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
-                  ),
-                ),
-                icon: const Icon(Icons.handshake_outlined),
-                label: const Text(
-                  'Konfirmasi Penyerahan Barang (Selesai)',
-                  style: TextStyle(fontWeight: FontWeight.bold),
-                ),
-                onPressed: () async {
-                  Navigator.of(ctx).pop();
-                  final ok = await ref
-                      .read(adminOrderControllerProvider)
-                      .confirmPickupHandover(order.idOrder);
-
-                  if (!mounted) return;
-                  if (ok) {
-                    _pickupCodeController.clear();
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          'Barang untuk ${order.customerName} berhasil diserahkan! Pesanan selesai.',
-                        ),
-                        backgroundColor: AppColors.success,
-                      ),
-                    );
-                  }
-                },
-              ),
-            ],
-          ),
+            );
+          },
         );
       },
     );
   }
 
-  void _showVerifyPaymentDialog(OrderModel order) {
-    showDialog(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Verifikasi Pembayaran Demo'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Invoice: ${order.invoiceNumber}'),
-            const SizedBox(height: 4),
-            Text('Pelanggan: ${order.customerName}'),
-            const SizedBox(height: 4),
-            Text('Total: ${order.formattedTotalAmount}'),
-            const SizedBox(height: 4),
-            Text('Metode: ${order.paymentMethod}'),
-            const SizedBox(height: 12),
-            Container(
-              padding: const EdgeInsets.all(10),
-              decoration: BoxDecoration(
-                color: AppColors.lightPink.withValues(alpha: 0.3),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: const Text(
-                'Periksa apakah dana demo simulasi telah diterima pada rekening toko.',
-                style: TextStyle(fontSize: 11, color: AppColors.darkText),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            style: TextButton.styleFrom(foregroundColor: AppColors.error),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              final ok = await ref
-                  .read(adminOrderControllerProvider)
-                  .verifyPayment(order.idOrder, approve: false);
-              if (ok && mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Pembayaran ditolak.'),
-                    backgroundColor: AppColors.error,
-                  ),
-                );
-              }
-            },
-            child: const Text('Tolak'),
-          ),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              backgroundColor: AppColors.success,
-              foregroundColor: AppColors.white,
-            ),
-            onPressed: () async {
-              Navigator.of(ctx).pop();
-              final ok = await ref
-                  .read(adminOrderControllerProvider)
-                  .verifyPayment(order.idOrder, approve: true);
-              if (ok && mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  SnackBar(
-                    content: Text(
-                      'Pembayaran ${order.invoiceNumber} diverifikasi! Pesanan kini berstatus Diproses.',
-                    ),
-                    backgroundColor: AppColors.success,
-                  ),
-                );
-              }
-            },
-            child: const Text('Verifikasi Berhasil'),
-          ),
-        ],
-      ),
-    );
-  }
+  Future<void> _markOrderReady(OrderModel order) async {
+    if (_markingReadyIds.contains(order.idOrder)) return;
 
-  void _markOrderReady(OrderModel order) async {
-    final ok = await ref
-        .read(adminOrderControllerProvider)
-        .markOrderReadyForPickup(order.idOrder);
+    setState(() => _markingReadyIds.add(order.idOrder));
+    try {
+      final controller = ref.read(adminOrderControllerProvider);
+      final ok = await controller.markOrderReadyForPickup(order.idOrder);
 
-    if (ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Barang ${order.invoiceNumber} siap! Kode pickup unik telah diterbitkan ke pelanggan.',
+      if (!mounted) return;
+      if (ok) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Pesanan ${order.invoiceNumber} ditandai Siap Diambil! Kode pengambilan unik telah diterbitkan ke pelanggan.',
+            ),
+            backgroundColor: const Color(0xFF8E24AA),
           ),
-          backgroundColor: const Color(0xFF8E24AA),
-        ),
-      );
+        );
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              controller.lastErrorMessage ??
+                  'Gagal menandai pesanan Siap Diambil.',
+            ),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _markingReadyIds.remove(order.idOrder));
+      }
     }
   }
 
@@ -365,7 +370,7 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                         controller: _pickupCodeController,
                         textCapitalization: TextCapitalization.characters,
                         decoration: InputDecoration(
-                          hintText: 'Contoh: TWL-7K4P9Q',
+                          hintText: 'Contoh: VLR-7K4P9Q',
                           contentPadding: const EdgeInsets.symmetric(
                             horizontal: 14,
                             vertical: 12,
@@ -421,7 +426,8 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               children: [
                 _buildFilterChip('Semua', 'all', currentFilter),
-                _buildFilterChip('Verifikasi Bayar', 'verifikasi', currentFilter),
+                _buildFilterChip(
+                    'Menunggu Pembayaran', 'menunggu_pembayaran', currentFilter),
                 _buildFilterChip('Perlu Disiapkan', 'diproses', currentFilter),
                 _buildFilterChip('Siap Diambil', 'siap_diambil', currentFilter),
                 _buildFilterChip('Selesai', 'selesai', currentFilter),
@@ -506,11 +512,12 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
   }
 
   Widget _buildAdminOrderCard(BuildContext context, OrderModel order) {
-    final isPendingVerification =
-        order.orderStatus == OrderStatus.menungguPembayaran &&
-            order.paymentStatus == 'pending_verification';
-    final isNeedPrep = order.orderStatus == OrderStatus.diproses;
+    final isNeedPrep = order.canMarkReady ||
+        (order.orderStatus == OrderStatus.diproses &&
+            order.paymentStatus == 'paid');
     final isReady = order.orderStatus == OrderStatus.siapDiambil;
+    final isMarking = _markingReadyIds.contains(order.idOrder);
+    final hasReconciliationIssue = order.gatewayPayment?.isReconciling == true;
 
     Color badgeColor;
     Color badgeTextColor;
@@ -555,13 +562,44 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        order.invoiceNumber,
-                        style: const TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.bold,
-                          color: AppColors.darkText,
-                        ),
+                      Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              order.invoiceNumber,
+                              style: const TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.bold,
+                                color: AppColors.darkText,
+                              ),
+                            ),
+                          ),
+                          if (order.isSandbox) ...[
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFFFF3E0),
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: const Color(0xFFFFB300),
+                                  width: 0.8,
+                                ),
+                              ),
+                              child: const Text(
+                                'SANDBOX',
+                                style: TextStyle(
+                                  fontSize: 9,
+                                  fontWeight: FontWeight.bold,
+                                  color: Color(0xFFE65100),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -660,30 +698,30 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
             ),
             const Divider(height: 18, color: AppColors.grey200),
 
-            // Action Buttons
+            // Action Buttons (Tanpa tombol approve/reject pembayaran palsu)
             Wrap(
               spacing: 8,
               runSpacing: 8,
               children: [
-                if (isPendingVerification)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: const Color(0xFFE65100),
-                      foregroundColor: AppColors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                if (hasReconciliationIssue)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3E0),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: const Color(0xFFFFB300)),
+                    ),
+                    child: const Text(
+                      'Perlu Rekonsiliasi Gateway',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFFE65100),
                       ),
                     ),
-                    icon: const Icon(Icons.verified_outlined, size: 16),
-                    label: const Text(
-                      'Verifikasi Bayar',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    onPressed: () => _showVerifyPaymentDialog(order),
                   ),
-                if (isNeedPrep)
+                if (isNeedPrep && !hasReconciliationIssue)
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF8E24AA),
@@ -694,30 +732,38 @@ class _AdminOrdersPageState extends ConsumerState<AdminOrdersPage> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                     ),
-                    icon: const Icon(Icons.check_circle_outline, size: 16),
-                    label: const Text(
-                      'Tandai Siap Diambil',
-                      style: TextStyle(fontSize: 11),
+                    icon: isMarking
+                        ? const SizedBox(
+                            width: 14,
+                            height: 14,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 2,
+                              color: AppColors.white,
+                            ),
+                          )
+                        : const Icon(Icons.check_circle_outline, size: 16),
+                    label: Text(
+                      isMarking ? 'Memproses...' : 'Tandai Siap Diambil',
+                      style: const TextStyle(fontSize: 11),
                     ),
-                    onPressed: () => _markOrderReady(order),
+                    onPressed: isMarking ? null : () => _markOrderReady(order),
                   ),
-                if (isReady && order.pickupCode != null)
-                  ElevatedButton.icon(
-                    style: ElevatedButton.styleFrom(
-                      backgroundColor: AppColors.success,
-                      foregroundColor: AppColors.white,
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 8),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(10),
+                if (isReady)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF8E24AA).withValues(alpha: 0.1),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Text(
+                      'Siap Diambil • Validasi Kode Pelanggan di Atas',
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        color: Color(0xFF8E24AA),
                       ),
                     ),
-                    icon: const Icon(Icons.handshake_outlined, size: 16),
-                    label: const Text(
-                      'Serahkan Barang',
-                      style: TextStyle(fontSize: 11),
-                    ),
-                    onPressed: () => _showHandoverConfirmationDialog(order),
                   ),
                 OutlinedButton(
                   style: OutlinedButton.styleFrom(

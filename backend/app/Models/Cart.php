@@ -21,12 +21,19 @@ class Cart extends Model
         'selected_size',
         'selected_color',
         'quantity',
+        'unit_price_snapshot',
         'added_at',
+        'updated_at',
     ];
 
     protected $casts = [
+        'id_user' => 'integer',
+        'id_product' => 'integer',
+        'id_variant' => 'integer',
         'quantity' => 'integer',
+        'unit_price_snapshot' => 'integer',
         'added_at' => 'datetime',
+        'updated_at' => 'datetime',
     ];
 
     public function user(): BelongsTo
@@ -44,4 +51,3 @@ class Cart extends Model
         return $this->belongsTo(ProductVariant::class, 'id_variant', 'id_variant');
     }
 }
-

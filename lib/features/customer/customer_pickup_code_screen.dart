@@ -83,7 +83,46 @@ class CustomerPickupCodeScreen extends ConsumerWidget {
             );
           }
 
-          if (order.orderStatus != OrderStatus.siapDiambil) {
+          if (order.orderStatus == OrderStatus.selesai ||
+              order.pickupCodeRedeemed) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.verified_rounded,
+                        size: 64, color: AppColors.success),
+                    const SizedBox(height: 12),
+                    const Text(
+                      'Kode Pengambilan Telah Digunakan',
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.bold,
+                        color: AppColors.darkText,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Pesanan ${order.invoiceNumber} telah diserahkan dan selesai diambil di toko VELOURA.',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                          fontSize: 12, color: AppColors.grey700),
+                    ),
+                    const SizedBox(height: 16),
+                    ElevatedButton(
+                      onPressed: () => context.pop(),
+                      child: const Text('Kembali'),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          }
+
+          if (order.orderStatus != OrderStatus.siapDiambil ||
+              order.pickupCode == null ||
+              order.pickupCode!.isEmpty) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),
@@ -118,7 +157,7 @@ class CustomerPickupCodeScreen extends ConsumerWidget {
             );
           }
 
-          final pickupCode = order.pickupCode ?? 'TWL-XXXXXX';
+          final pickupCode = order.pickupCode!;
 
           return SingleChildScrollView(
             padding: const EdgeInsets.all(16),
@@ -307,11 +346,6 @@ class CustomerPickupCodeScreen extends ConsumerWidget {
                           color: AppColors.grey700,
                           height: 1.3,
                         ),
-                      ),
-                      const SizedBox(height: 6),
-                      const Text(
-                        'Jam Operasional: 09.00 - 21.00 WIB (Buka Setiap Hari)',
-                        style: TextStyle(fontSize: 11, color: AppColors.primary),
                       ),
                     ],
                   ),

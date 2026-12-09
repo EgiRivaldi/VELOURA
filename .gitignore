@@ -47,15 +47,42 @@ app.*.map.json
 # IDE local settings
 .vscode/
 
-# Secrets, local database dumps, and signing keys
+# Secrets, local database dumps, certificates, and signing keys
 .env
 *.env
+backend/.env
+backend/.env.*
 !*.env.example
+!backend/.env.example
+!backend/.env.testing.example
 database/*.sql
+*.sql
+database/backup_*.zip
+*.bak
 *firebase-adminsdk*.json
+*service-account*.json
+*.pem
+*.key
+*.p12
+*.pfx
 *.jks
 *.keystore
 android/key.properties
+
+# Backend dependencies, logs, temporary files, and private exports
+backend/vendor/
+backend/storage/logs/*.log
+*.tmp
+*.temp
+*_export.csv
+*_export.pdf
+
+# Private HKI submission documents, personal identity documents, and private screenshots
+docs/hki/
+*ktp*
+*KTP*
+*surat_pernyataan*
+*surat-pernyataan*
 
 # Local audit notes and legacy unused branding assets
 anti-slop/

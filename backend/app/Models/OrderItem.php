@@ -18,15 +18,25 @@ class OrderItem extends Model
         'id_order',
         'id_product',
         'id_variant',
+        'product_name_snapshot',
+        'product_image_snapshot',
+        'variant_sku_snapshot',
         'selected_size',
         'selected_color',
         'quantity',
         'price_at_purchase',
+        'original_price_snapshot',
+        'line_total',
     ];
 
     protected $casts = [
+        'id_order' => 'integer',
+        'id_product' => 'integer',
+        'id_variant' => 'integer',
         'quantity' => 'integer',
         'price_at_purchase' => 'integer',
+        'original_price_snapshot' => 'integer',
+        'line_total' => 'integer',
     ];
 
     public function order(): BelongsTo
@@ -44,4 +54,3 @@ class OrderItem extends Model
         return $this->belongsTo(ProductVariant::class, 'id_variant', 'id_variant');
     }
 }
-

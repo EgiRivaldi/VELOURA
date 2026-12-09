@@ -2,7 +2,6 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:twinslady_kedaton/core/services/firebase_initializer.dart';
-import 'package:twinslady_kedaton/data/models/user_model.dart';
 
 class GoogleAuthFailure implements Exception {
   final String code;
@@ -19,17 +18,28 @@ class GoogleAuthFailure implements Exception {
   String toString() => message;
 }
 
-class GoogleAuthOutcome {
-  final UserModel user;
-  final bool isNewUser;
-  final bool backendSynced;
-  final String? syncNotice;
+class GoogleAccountLinkingRequired implements Exception {
+  final String idToken;
+  final String email;
+  final String message;
 
-  const GoogleAuthOutcome({
-    required this.user,
-    required this.isNewUser,
-    required this.backendSynced,
-    this.syncNotice,
+  const GoogleAccountLinkingRequired({
+    required this.idToken,
+    required this.email,
+    required this.message,
+  });
+
+  @override
+  String toString() => message;
+}
+
+class GoogleIdTokenPayload {
+  final String idToken;
+  final bool isNewFirebaseUser;
+
+  const GoogleIdTokenPayload({
+    required this.idToken,
+    required this.isNewFirebaseUser,
   });
 }
 
@@ -38,28 +48,9 @@ class GoogleAuthService {
 
   bool get isAvailable => kIsWeb && Firebase.apps.isNotEmpty;
 
-  UserModel? restoreCurrentSession() {
-    if (Firebase.apps.isEmpty) return null;
-    try {
-      final fbUser = FirebaseAuth.instance.currentUser;
-      if (fbUser == null) return null;
-      return _mapFirebaseUser(fbUser, backendSynced: false);
-    } catch (_) {
-      return null;
-    }
-  }
-
-  Stream<UserModel?> authStateChanges() {
-    if (Firebase.apps.isEmpty) {
-      return const Stream<UserModel?>.empty();
-    }
-    return FirebaseAuth.instance.authStateChanges().map((fbUser) {
-      if (fbUser == null) return null;
-      return _mapFirebaseUser(fbUser, backendSynced: false);
-    });
-  }
-
-  Future<GoogleAuthOutcome> signInWithGoogle() async {
+  /// Menjalankan Firebase Google Sign-In popup pada Web dan mengambil Firebase ID Token resmi
+  /// untuk diverifikasi secara kriptografis oleh backend Laravel (`POST /api/v1/auth/firebase`).
+  Future<GoogleIdTokenPayload> acquireGoogleIdToken() async {
     if (!kIsWeb) {
       throw const GoogleAuthFailure(
         code: 'unsupported-platform',
@@ -95,9 +86,8 @@ class GoogleAuthService {
         );
       }
 
-      // Ambil ID token resmi Firebase (tidak dicetak ke log demi keamanan).
-      // Siap dikirim ke endpoint verifikasi kriptografis Laravel saat backend siap.
-      final idToken = await fbUser.getIdToken();
+      // Ambil Firebase ID Token segar (tidak pernah dicetak ke log)
+      final idToken = await fbUser.getIdToken(true);
       if (idToken == null || idToken.isEmpty) {
         throw const GoogleAuthFailure(
           code: 'missing-id-token',
@@ -106,19 +96,9 @@ class GoogleAuthService {
         );
       }
 
-      final isNewUser = credential.additionalUserInfo?.isNewUser ?? false;
-
-      // Backend Laravel belum memiliki endpoint verifikasi kriptografis Firebase ID Token
-      // dan layanan MariaDB lokal belum aktif; autentikasi Google tetap sah via Firebase
-      // dengan role customer, sementara sinkronisasi database ditandai tertunda.
-      final appUser = _mapFirebaseUser(fbUser, backendSynced: false);
-
-      return GoogleAuthOutcome(
-        user: appUser,
-        isNewUser: isNewUser,
-        backendSynced: false,
-        syncNotice:
-            'Autentikasi Google berhasil. Sinkronisasi ke database Laravel belum aktif.',
+      return GoogleIdTokenPayload(
+        idToken: idToken,
+        isNewFirebaseUser: credential.additionalUserInfo?.isNewUser ?? false,
       );
     } on GoogleAuthFailure {
       rethrow;
@@ -142,26 +122,6 @@ class GoogleAuthService {
     } catch (_) {
       // Abaikan error signOut agar sesi lokal tetap dibersihkan
     }
-  }
-
-  UserModel _mapFirebaseUser(User fbUser, {required bool backendSynced}) {
-    final email = fbUser.email?.trim() ?? '';
-    final fallbackName = email.contains('@') ? email.split('@').first : 'Pelanggan VELOURA';
-    final displayName = (fbUser.displayName ?? '').trim().isNotEmpty
-        ? fbUser.displayName!.trim()
-        : fallbackName;
-
-    return UserModel(
-      id: 'fb_${fbUser.uid}',
-      name: displayName,
-      email: email,
-      role: UserRole.customer, // Registrasi/login publik selalu role customer
-      phone: fbUser.phoneNumber,
-      avatarUrl: fbUser.photoURL,
-      authProvider: 'google',
-      firebaseUid: fbUser.uid,
-      isBackendSynced: backendSynced,
-    );
   }
 
   GoogleAuthFailure _mapFirebaseException(FirebaseAuthException e) {
@@ -203,6 +163,11 @@ class GoogleAuthService {
           code: 'operation-not-allowed',
           message:
               'Metode Google Sign-In belum diaktifkan pada proyek Firebase.',
+        );
+      case 'user-disabled':
+        return const GoogleAuthFailure(
+          code: 'user-disabled',
+          message: 'Akun Google ini telah dinonaktifkan.',
         );
       case 'invalid-api-key':
       case 'app-not-authorized':

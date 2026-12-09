@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../models/payment_method_model.dart';
 import '../models/payment_model.dart';
 
@@ -20,13 +21,16 @@ abstract class PaymentRepository {
   Future<List<PaymentModel>> getAllPayments();
 }
 
+/// Fixture pembayaran khusus automated tests.
+/// Mode operasional tidak menjalankan simulasi pembayaran QRIS lokal.
+@visibleForTesting
 class MockPaymentRepository implements PaymentRepository {
   final List<PaymentMethodModel> _methods = [
     const PaymentMethodModel(
       idPaymentMethod: 'pm_qris',
       methodName: 'QRIS',
       methodType: 'qris',
-      adminFee: 750,
+      adminFee: 0,
       logoUrl: 'qris',
       isActive: true,
     ),
