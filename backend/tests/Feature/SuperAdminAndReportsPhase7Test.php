@@ -201,9 +201,26 @@ class SuperAdminAndReportsPhase7Test extends TestCase
             'is_active' => false,
         ])->assertStatus(404);
 
-        // Buat Sanctum token aktif untuk Admin baru lalu uji akses
+        // Buat Sanctum token aktif untuk Admin baru:
+        // Karena must_change_password=true, akses /admin/ping wajib ditolak (403) sebelum ganti password
         $newAdminUser = User::findOrFail($adminId);
         $plainToken = $newAdminUser->createToken('test-admin-session')->plainTextToken;
+        app('auth')->forgetGuards();
+        $this->withHeader('Authorization', 'Bearer ' . $plainToken)
+            ->getJson('/api/v1/admin/ping')
+            ->assertStatus(403)
+            ->assertJsonPath('code', 'password_change_required');
+
+        // Ganti password pertama kali -> must_change_password menjadi false & akses dibuka
+        $this->withHeader('Authorization', 'Bearer ' . $plainToken)
+            ->postJson('/api/v1/auth/change-password', [
+                'current_password' => 'VelouraAdm123',
+                'password' => 'VelouraNew456',
+                'password_confirmation' => 'VelouraNew456',
+            ])
+            ->assertOk()
+            ->assertJsonPath('data.user.must_change_password', false);
+
         $this->withHeader('Authorization', 'Bearer ' . $plainToken)
             ->getJson('/api/v1/admin/ping')
             ->assertOk();
@@ -220,7 +237,7 @@ class SuperAdminAndReportsPhase7Test extends TestCase
         app('auth')->forgetGuards();
         $this->postJson('/api/v1/auth/login', [
             'email' => $newEmail,
-            'password' => 'VelouraAdm123',
+            'password' => 'VelouraNew456',
             'portal' => 'admin',
         ])->assertStatus(403);
 

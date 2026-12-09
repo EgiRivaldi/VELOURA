@@ -51,6 +51,8 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
         Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
+        Route::post('/auth/change-password', [AuthController::class, 'changePassword'])
+            ->middleware('throttle:10,1');
     });
 
     Route::middleware('auth:sanctum')->group(function () {

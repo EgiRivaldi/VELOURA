@@ -457,6 +457,65 @@ class AuthController extends Controller
     }
 
     /**
+     * Ganti Password Pengguna Terautentikasi (menegakkan & menyelesaikan must_change_password).
+     */
+    public function changePassword(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        $validator = Validator::make($request->all(), [
+            'current_password' => 'required|string',
+            'password' => ['required', 'string', 'confirmed', \Illuminate\Validation\Rules\Password::min(8)->letters()->numbers()],
+        ], [
+            'current_password.required' => 'Password saat ini wajib diisi.',
+            'password.confirmed' => 'Konfirmasi password baru tidak cocok.',
+        ]);
+
+        if ($validator->fails()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Validasi penggantian password gagal.',
+                'errors' => $validator->errors(),
+            ], 422);
+        }
+
+        if (empty($user->password) || !Hash::check((string) $request->input('current_password'), (string) $user->password)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'invalid_current_password',
+                'message' => 'Password saat ini tidak sesuai.',
+            ], 422);
+        }
+
+        $newPassword = (string) $request->input('password');
+        if (Hash::check($newPassword, (string) $user->password)) {
+            return response()->json([
+                'success' => false,
+                'code' => 'password_reuse_forbidden',
+                'message' => 'Password baru harus berbeda dari password sementara/saat ini.',
+            ], 422);
+        }
+
+        $user->update([
+            'password' => Hash::make($newPassword),
+            'must_change_password' => false,
+        ]);
+
+        if ($request->hasSession()) {
+            $request->session()->regenerate();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Password berhasil diperbarui.',
+            'data' => [
+                'user' => $this->formatUser($user->fresh()),
+            ],
+        ]);
+    }
+
+    /**
      * Logout & Cabut Sesi (Cookie SPA dan/atau Token Sanctum)
      */
     public function logout(Request $request): JsonResponse
@@ -624,6 +683,7 @@ class AuthController extends Controller
             'auth_provider' => $user->auth_provider,
             'firebase_uid' => $user->provider_uid,
             'is_active' => (bool) $user->is_active,
+            'must_change_password' => (bool) ($user->must_change_password ?? false),
             'email_verified' => $user->email_verified_at !== null,
             'has_password' => !empty($user->password),
             'created_at' => $user->created_at?->toIso8601String(),
