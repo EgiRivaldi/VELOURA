@@ -103,6 +103,100 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
     );
   }
 
+  IconData _iconForCategory(String name) {
+    final lower = name.toLowerCase();
+    if (lower.contains('tas')) return Icons.shopping_bag_outlined;
+    if (lower.contains('sepatu')) return Icons.directions_walk_outlined;
+    if (lower.contains('sandal')) return Icons.flip_to_back_outlined;
+    if (lower.contains('dompet')) return Icons.account_balance_wallet_outlined;
+    return Icons.category_outlined;
+  }
+
+  Widget _buildCatalogErrorSliver({
+    required String title,
+    required Object error,
+    required VoidCallback onRetry,
+  }) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.lightPink),
+          ),
+          child: Column(
+            children: [
+              const Icon(
+                Icons.cloud_off_rounded,
+                color: AppColors.error,
+                size: 32,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                title,
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 13,
+                  color: AppColors.darkText,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '$error',
+                textAlign: TextAlign.center,
+                style: const TextStyle(fontSize: 12, color: AppColors.grey700),
+              ),
+              const SizedBox(height: 10),
+              OutlinedButton.icon(
+                onPressed: onRetry,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Coba Lagi'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCatalogEmptySliver(String message) {
+    return SliverToBoxAdapter(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: AppColors.white,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: AppColors.lightPink),
+          ),
+          child: Column(
+            children: [
+              const Icon(
+                Icons.inventory_2_outlined,
+                color: AppColors.primary,
+                size: 36,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                message,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  fontSize: 13,
+                  color: AppColors.grey700,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<String>(homeSearchQueryProvider, (_, next) {
@@ -119,6 +213,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
     final searchQuery = ref.watch(homeSearchQueryProvider).trim();
     final isSearching = searchQuery.isNotEmpty;
     final searchResultsAsync = ref.watch(homeSearchResultsProvider);
+    final categoriesAsync = ref.watch(categoriesListProvider);
     final latestProductsAsync = ref.watch(latestProductsProvider);
     final recommendedProductsAsync = ref.watch(recommendedProductsProvider);
     final screenWidth = MediaQuery.sizeOf(context).width;
@@ -129,6 +224,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
         child: RefreshIndicator(
           color: AppColors.primary,
           onRefresh: () async {
+            ref.invalidate(categoriesListProvider);
             ref.invalidate(latestProductsProvider);
             ref.invalidate(recommendedProductsProvider);
             ref.invalidate(homeSearchResultsProvider);
@@ -330,7 +426,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                   gridDelegate: gridDelegate,
                 )
               else ...[
-                // Banner Promosi Flash Sale
+                // Banner Koleksi VELOURA (konten akurat tanpa klaim diskon palsu)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 18, 16, 4),
@@ -356,7 +452,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                             right: 12,
                             bottom: 10,
                             child: Icon(
-                              Icons.local_offer_rounded,
+                              Icons.storefront_rounded,
                               size: 80,
                               color: AppColors.white.withValues(alpha: 0.2),
                             ),
@@ -372,7 +468,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 const Text(
-                                  'Flash Sale VELOURA! 🔥',
+                                  'Koleksi Fashion VELOURA',
                                   style: TextStyle(
                                     color: AppColors.white,
                                     fontSize: 18,
@@ -381,7 +477,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Diskon hingga 50% untuk koleksi tas & sepatu',
+                                  'Belanja tas, sepatu, sandal, & dompet dengan ambil langsung di toko',
                                   style: TextStyle(
                                     color: AppColors.white.withValues(
                                       alpha: 0.9,
@@ -415,7 +511,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                                       borderRadius: BorderRadius.circular(20),
                                     ),
                                     child: const Text(
-                                      'Lihat Promo',
+                                      'Jelajahi Katalog',
                                       style: TextStyle(
                                         color: AppColors.primary,
                                         fontWeight: FontWeight.bold,
@@ -541,7 +637,7 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                   ),
                 ),
 
-                // Kategori Pilihan
+                // Kategori Pilihan (dimuat dinamis dari MariaDB via API)
                 SliverToBoxAdapter(
                   child: SectionHeader(
                     title: 'Kategori Pilihan',
@@ -556,63 +652,56 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                 SliverToBoxAdapter(
                   child: SizedBox(
                     height: 96,
-                    child: ListView(
-                      scrollDirection: Axis.horizontal,
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      children: [
-                        _CategoryCircleButton(
-                          icon: Icons.shopping_bag_outlined,
-                          label: 'Tas',
-                          onTap: () {
-                            ref
+                    child: categoriesAsync.when(
+                      loading: () => const Center(
+                        child: SizedBox(
+                          width: 24,
+                          height: 24,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        ),
+                      ),
+                      error: (_, _) => Center(
+                        child: TextButton.icon(
+                          onPressed: () =>
+                              ref.invalidate(categoriesListProvider),
+                          icon: const Icon(Icons.refresh_rounded, size: 16),
+                          label: const Text('Muat ulang kategori'),
+                        ),
+                      ),
+                      data: (categories) {
+                        if (categories.isEmpty) {
+                          return const Center(
+                            child: Text(
+                              'Belum ada kategori tersedia',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: AppColors.grey500,
+                              ),
+                            ),
+                          );
+                        }
+                        return ListView.builder(
+                          scrollDirection: Axis.horizontal,
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          itemCount: categories.length,
+                          itemBuilder: (_, index) {
+                            final cat = categories[index];
+                            return _CategoryCircleButton(
+                              icon: _iconForCategory(cat.categoryName),
+                              label: cat.categoryName,
+                              onTap: () {
+                                ref
                                     .read(
                                       selectedCategoryFilterProvider.notifier,
                                     )
-                                    .state =
-                                'cat_tas';
-                            ref.read(customerTabProvider.notifier).state = 1;
+                                    .state = cat.idCategory;
+                                ref.read(customerTabProvider.notifier).state =
+                                    1;
+                              },
+                            );
                           },
-                        ),
-                        _CategoryCircleButton(
-                          icon: Icons.directions_walk_outlined,
-                          label: 'Sepatu',
-                          onTap: () {
-                            ref
-                                    .read(
-                                      selectedCategoryFilterProvider.notifier,
-                                    )
-                                    .state =
-                                'cat_sepatu';
-                            ref.read(customerTabProvider.notifier).state = 1;
-                          },
-                        ),
-                        _CategoryCircleButton(
-                          icon: Icons.flip_to_back_outlined,
-                          label: 'Sandal',
-                          onTap: () {
-                            ref
-                                    .read(
-                                      selectedCategoryFilterProvider.notifier,
-                                    )
-                                    .state =
-                                'cat_sandal';
-                            ref.read(customerTabProvider.notifier).state = 1;
-                          },
-                        ),
-                        _CategoryCircleButton(
-                          icon: Icons.account_balance_wallet_outlined,
-                          label: 'Dompet',
-                          onTap: () {
-                            ref
-                                    .read(
-                                      selectedCategoryFilterProvider.notifier,
-                                    )
-                                    .state =
-                                'cat_dompet';
-                            ref.read(customerTabProvider.notifier).state = 1;
-                          },
-                        ),
-                      ],
+                        );
+                      },
                     ),
                   ),
                 ),
@@ -644,34 +733,41 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                       ),
                     ),
                   ),
-                  error: (err, _) => SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text('Gagal memuat produk terbaru: $err'),
-                    ),
+                  error: (err, _) => _buildCatalogErrorSliver(
+                    title: 'Gagal memuat produk terbaru',
+                    error: err,
+                    onRetry: () => ref.invalidate(latestProductsProvider),
                   ),
-                  data: (products) => SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverGrid(
-                      gridDelegate: gridDelegate,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) =>
-                            ProductCardItem(product: products[index]),
-                        childCount: products.length,
+                  data: (products) {
+                    if (products.isEmpty) {
+                      return _buildCatalogEmptySliver(
+                        'Belum ada produk aktif di katalog VELOURA saat ini.',
+                      );
+                    }
+                    return SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverGrid(
+                        gridDelegate: gridDelegate,
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) =>
+                              ProductCardItem(product: products[index]),
+                          childCount: products.length,
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
 
-                // Rekomendasi Populer
+                // Koleksi Tersedia
                 SliverToBoxAdapter(
                   child: SectionHeader(
-                    title: 'Rekomendasi Populer ⭐',
+                    title: 'Siap Diambil di Toko',
                     actionText: 'Lihat Semua',
                     onActionTap: () {
                       ref.read(selectedCategoryFilterProvider.notifier).state =
                           'all';
-                      ref.read(sortByProvider.notifier).state = 'popular';
+                      ref.read(inStockOnlyFilterProvider.notifier).state = true;
+                      ref.read(sortByProvider.notifier).state = 'latest';
                       ref.read(customerTabProvider.notifier).state = 1;
                     },
                   ),
@@ -691,23 +787,29 @@ class _CustomerHomePageState extends ConsumerState<CustomerHomePage> {
                       ),
                     ),
                   ),
-                  error: (err, _) => SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.all(16),
-                      child: Text('Gagal memuat rekomendasi: $err'),
-                    ),
+                  error: (err, _) => _buildCatalogErrorSliver(
+                    title: 'Gagal memuat koleksi tersedia',
+                    error: err,
+                    onRetry: () => ref.invalidate(recommendedProductsProvider),
                   ),
-                  data: (products) => SliverPadding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    sliver: SliverGrid(
-                      gridDelegate: gridDelegate,
-                      delegate: SliverChildBuilderDelegate(
-                        (context, index) =>
-                            ProductCardItem(product: products[index]),
-                        childCount: products.length,
+                  data: (products) {
+                    if (products.isEmpty) {
+                      return _buildCatalogEmptySliver(
+                        'Belum ada produk berstok tersedia saat ini.',
+                      );
+                    }
+                    return SliverPadding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      sliver: SliverGrid(
+                        gridDelegate: gridDelegate,
+                        delegate: SliverChildBuilderDelegate(
+                          (context, index) =>
+                              ProductCardItem(product: products[index]),
+                          childCount: products.length,
+                        ),
                       ),
-                    ),
-                  ),
+                    );
+                  },
                 ),
               ],
 

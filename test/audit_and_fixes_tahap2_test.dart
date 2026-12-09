@@ -5,11 +5,14 @@ import 'package:twinslady_kedaton/core/theme/app_theme.dart';
 import 'package:twinslady_kedaton/core/widgets/product_image_widget.dart';
 import 'package:twinslady_kedaton/data/models/product_model.dart';
 import 'package:twinslady_kedaton/data/repositories/cart_repository.dart';
+import 'package:twinslady_kedaton/data/repositories/category_repository.dart';
+import 'package:twinslady_kedaton/data/repositories/product_repository.dart';
 import 'package:twinslady_kedaton/features/customer/cart_screen.dart';
 import 'package:twinslady_kedaton/features/customer/customer_home_page.dart';
 import 'package:twinslady_kedaton/features/customer/customer_shell.dart';
 import 'package:twinslady_kedaton/features/customer/product_detail_screen.dart';
 import 'package:twinslady_kedaton/features/customer/providers/cart_provider.dart';
+import 'package:twinslady_kedaton/features/customer/providers/product_provider.dart';
 
 void main() {
   group('AUDIT TAHAP 2 — TWINSLADY KEDATON', () {
@@ -255,8 +258,14 @@ void main() {
         'Audit 5: CustomerShell PopScope mengembalikan ke Beranda jika di tab selain Beranda',
         (WidgetTester tester) async {
       await tester.pumpWidget(
-        const ProviderScope(
-          child: MaterialApp(
+        ProviderScope(
+          overrides: [
+            productRepositoryProvider.overrideWithValue(MockProductRepository()),
+            categoryRepositoryProvider.overrideWithValue(
+              MockCategoryRepository(),
+            ),
+          ],
+          child: const MaterialApp(
             home: CustomerShell(),
           ),
         ),
@@ -316,6 +325,14 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              productRepositoryProvider.overrideWithValue(
+                MockProductRepository(),
+              ),
+              categoryRepositoryProvider.overrideWithValue(
+                MockCategoryRepository(),
+              ),
+            ],
             child: MaterialApp(
               theme: AppTheme.lightTheme,
               home: const ProductDetailScreen(idProduct: 'prd_spt_01'),
@@ -374,6 +391,14 @@ void main() {
 
         await tester.pumpWidget(
           ProviderScope(
+            overrides: [
+              productRepositoryProvider.overrideWithValue(
+                MockProductRepository(),
+              ),
+              categoryRepositoryProvider.overrideWithValue(
+                MockCategoryRepository(),
+              ),
+            ],
             child: MaterialApp(
               theme: AppTheme.lightTheme,
               home: const CustomerHomePage(),

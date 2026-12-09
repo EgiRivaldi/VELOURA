@@ -22,14 +22,6 @@ class _CustomerCategoriesPageState
     extends ConsumerState<CustomerCategoriesPage> {
   final TextEditingController _searchController = TextEditingController();
 
-  final List<Map<String, String>> _categories = const [
-    {'id': 'all', 'label': 'Semua'},
-    {'id': 'cat_tas', 'label': 'Tas'},
-    {'id': 'cat_sepatu', 'label': 'Sepatu'},
-    {'id': 'cat_sandal', 'label': 'Sandal'},
-    {'id': 'cat_dompet', 'label': 'Dompet'},
-  ];
-
   @override
   void initState() {
     super.initState();
@@ -50,9 +42,20 @@ class _CustomerCategoriesPageState
   @override
   Widget build(BuildContext context) {
     final selectedCategory = ref.watch(selectedCategoryFilterProvider);
+    final categoriesAsync = ref.watch(categoriesListProvider);
     final productsAsync = ref.watch(filteredProductsProvider);
     final sortBy = ref.watch(sortByProvider);
+    final inStockOnly = ref.watch(inStockOnlyFilterProvider);
     final cartCount = ref.watch(cartBadgeCountProvider);
+
+    final dynamicCategories = <Map<String, String>>[
+      const {'id': 'all', 'label': 'Semua'},
+      ...?categoriesAsync.whenOrNull(
+        data: (list) => list
+            .map((c) => {'id': c.idCategory, 'label': c.categoryName})
+            .toList(growable: false),
+      ),
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -141,40 +144,74 @@ class _CustomerCategoriesPageState
                       child: SingleChildScrollView(
                         scrollDirection: Axis.horizontal,
                         child: Row(
-                          children: _categories.map((cat) {
-                            final isSelected = selectedCategory == cat['id'];
-                            return Padding(
+                          children: [
+                            ...dynamicCategories.map((cat) {
+                              final isSelected = selectedCategory == cat['id'];
+                              return Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: ChoiceChip(
+                                  label: Text(cat['label']!),
+                                  selected: isSelected,
+                                  onSelected: (selected) {
+                                    if (selected) {
+                                      ref
+                                          .read(selectedCategoryFilterProvider
+                                              .notifier)
+                                          .state = cat['id']!;
+                                    }
+                                  },
+                                  selectedColor: AppColors.primary,
+                                  labelStyle: TextStyle(
+                                    color: isSelected
+                                        ? AppColors.white
+                                        : AppColors.darkText,
+                                    fontWeight: isSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                    fontSize: 12,
+                                  ),
+                                  backgroundColor: AppColors.lightPink
+                                      .withValues(alpha: 0.4),
+                                  side: BorderSide.none,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(20),
+                                  ),
+                                ),
+                              );
+                            }),
+                            Padding(
                               padding: const EdgeInsets.only(right: 8),
-                              child: ChoiceChip(
-                                label: Text(cat['label']!),
-                                selected: isSelected,
+                              child: FilterChip(
+                                label: const Text('Stok Tersedia'),
+                                selected: inStockOnly,
                                 onSelected: (selected) {
-                                  if (selected) {
-                                    ref
-                                        .read(selectedCategoryFilterProvider
-                                            .notifier)
-                                        .state = cat['id']!;
-                                  }
+                                  ref
+                                      .read(inStockOnlyFilterProvider.notifier)
+                                      .state = selected;
                                 },
-                                selectedColor: AppColors.primary,
+                                selectedColor: AppColors.accent,
+                                checkmarkColor: AppColors.white,
                                 labelStyle: TextStyle(
-                                  color: isSelected
+                                  color: inStockOnly
                                       ? AppColors.white
                                       : AppColors.darkText,
-                                  fontWeight: isSelected
+                                  fontWeight: inStockOnly
                                       ? FontWeight.w600
                                       : FontWeight.normal,
                                   fontSize: 12,
                                 ),
-                                backgroundColor: AppColors.lightPink
-                                    .withValues(alpha: 0.4),
-                                side: BorderSide.none,
+                                backgroundColor: AppColors.background,
+                                side: BorderSide(
+                                  color: inStockOnly
+                                      ? AppColors.accent
+                                      : AppColors.grey300,
+                                ),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                               ),
-                            );
-                          }).toList(),
+                            ),
+                          ],
                         ),
                       ),
                     ),
@@ -201,8 +238,8 @@ class _CustomerCategoriesPageState
                       },
                       itemBuilder: (context) => [
                         const PopupMenuItem(
-                          value: 'popular',
-                          child: Text('Paling Populer'),
+                          value: 'latest',
+                          child: Text('Terbaru'),
                         ),
                         const PopupMenuItem(
                           value: 'price_asc',

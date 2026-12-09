@@ -53,8 +53,9 @@ void main() {
     });
 
     test('Product out of stock condition is correctly detected', () async {
-      final all = await productRepo.getProducts();
-      final outOfStockProduct = all.firstWhere((p) => p.isOutOfStock);
+      final adminRes = await productRepo.getAdminProducts();
+      final outOfStockProduct =
+          adminRes.products.firstWhere((p) => p.isOutOfStock);
 
       expect(outOfStockProduct.stock, equals(0));
       expect(outOfStockProduct.isAvailable, isFalse);

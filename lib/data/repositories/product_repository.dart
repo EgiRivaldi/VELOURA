@@ -1,19 +1,63 @@
+import 'package:flutter/foundation.dart';
 import '../models/product_model.dart';
+import '../models/product_variant_model.dart';
+
+class AdminProductsPageResult {
+  final List<ProductModel> products;
+  final AdminInventorySummary summary;
+  final int currentPage;
+  final int lastPage;
+  final int total;
+
+  const AdminProductsPageResult({
+    required this.products,
+    required this.summary,
+    this.currentPage = 1,
+    this.lastPage = 1,
+    this.total = 0,
+  });
+}
 
 abstract class ProductRepository {
   Future<List<ProductModel>> getProducts({
     String? categoryId,
     String? query,
-    String? sortBy, // 'price_asc', 'price_desc', 'popular'
+    String? sortBy, // 'latest', 'price_asc', 'price_desc'
+    bool? inStockOnly,
+    int page = 1,
+    int perPage = 24,
   });
   Future<ProductModel?> getProductById(String idProduct);
   Future<List<ProductModel>> getLatestProducts({int limit = 6});
   Future<List<ProductModel>> getRecommendedProducts({int limit = 6});
-  Future<void> addProduct(ProductModel product);
-  Future<void> updateProduct(ProductModel product);
-  Future<void> deleteProduct(String idProduct);
 
-  // Tahap 3: Reservasi & Manajemen Stok Logis Click & Collect
+  // Admin & Inventory operations
+  Future<AdminProductsPageResult> getAdminProducts({
+    String? categoryId,
+    String? query,
+    String status = 'all', // 'all', 'active', 'inactive'
+    String stockStatus = 'all', // 'all', 'in_stock', 'out_of_stock', 'low_stock'
+    String sortBy = 'latest',
+    int page = 1,
+    int perPage = 50,
+  });
+  Future<ProductModel?> getAdminProductById(String idProduct);
+  Future<ProductModel> addProduct(ProductModel product);
+  Future<ProductModel> updateProduct(ProductModel product);
+  Future<ProductModel> updateProductStatus(String idProduct, bool isAvailable);
+  Future<void> deleteProduct(String idProduct);
+  Future<UploadedProductImageResult> uploadProductImage({
+    required Uint8List bytes,
+    required String filename,
+  });
+  Future<ProductVariantModel> adjustVariantStock({
+    required String idVariant,
+    required int newStock,
+    int? expectedStock,
+    required String reason,
+  });
+
+  // Tahap 3 (legacy local helpers for mock test fixtures; backend manages real stock)
   int getAvailableStock(String idProduct);
   int getReservedStock(String idProduct);
   bool reserveStock(String idProduct, int quantity);
@@ -21,6 +65,9 @@ abstract class ProductRepository {
   void confirmSoldStock(String idProduct, int quantity);
 }
 
+/// Fixture produk khusus untuk automated tests / pengujian terisolasi.
+/// Mode operasional menggunakan [ApiProductRepository] terhadap backend Laravel.
+@visibleForTesting
 class MockProductRepository implements ProductRepository {
   final Map<String, int> _reservedStock = {};
 
@@ -336,8 +383,11 @@ class MockProductRepository implements ProductRepository {
     String? categoryId,
     String? query,
     String? sortBy,
+    bool? inStockOnly,
+    int page = 1,
+    int perPage = 24,
   }) async {
-    var list = List<ProductModel>.from(_products);
+    var list = _products.where((p) => p.isAvailable).toList();
 
     // Filter berdasarkan kategori (bila tidak kosong dan bukan 'all' / 'Semua')
     if (categoryId != null &&
@@ -348,6 +398,10 @@ class MockProductRepository implements ProductRepository {
         return p.idCategory.toLowerCase() == categoryId.toLowerCase() ||
             (p.categoryName?.toLowerCase() == categoryId.toLowerCase());
       }).toList();
+    }
+
+    if (inStockOnly == true) {
+      list = list.where((p) => !p.isOutOfStock).toList();
     }
 
     // Filter pencarian query
@@ -367,10 +421,80 @@ class MockProductRepository implements ProductRepository {
     } else if (sortBy == 'price_desc') {
       list.sort((a, b) => b.price.compareTo(a.price));
     } else if (sortBy == 'popular') {
-      list.sort((a, b) => b.rating.compareTo(a.rating));
+      list.sort((a, b) => (b.rating ?? 0).compareTo(a.rating ?? 0));
+    } else {
+      list.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     }
 
     return list;
+  }
+
+  @override
+  Future<AdminProductsPageResult> getAdminProducts({
+    String? categoryId,
+    String? query,
+    String status = 'all',
+    String stockStatus = 'all',
+    String sortBy = 'latest',
+    int page = 1,
+    int perPage = 50,
+  }) async {
+    var list = List<ProductModel>.from(_products);
+
+    if (categoryId != null &&
+        categoryId.isNotEmpty &&
+        categoryId != 'all' &&
+        categoryId != 'Semua') {
+      list = list.where((p) {
+        return p.idCategory.toLowerCase() == categoryId.toLowerCase() ||
+            (p.categoryName?.toLowerCase() == categoryId.toLowerCase());
+      }).toList();
+    }
+
+    if (status == 'active') {
+      list = list.where((p) => p.isAvailable).toList();
+    } else if (status == 'inactive') {
+      list = list.where((p) => !p.isAvailable).toList();
+    }
+
+    if (stockStatus == 'out_of_stock') {
+      list = list.where((p) => p.effectiveAvailableStock <= 0).toList();
+    } else if (stockStatus == 'in_stock') {
+      list = list.where((p) => p.effectiveAvailableStock > 0).toList();
+    }
+
+    if (query != null && query.trim().isNotEmpty) {
+      final q = query.trim().toLowerCase();
+      list = list.where((p) {
+        return p.productName.toLowerCase().contains(q) ||
+            (p.categoryName?.toLowerCase().contains(q) ?? false);
+      }).toList();
+    }
+
+    final total = _products.length;
+    final active = _products.where((p) => p.isAvailable).length;
+    final inactive = total - active;
+    final outOfStock = _products
+        .where((p) => p.isAvailable && p.effectiveAvailableStock <= 0)
+        .length;
+
+    return AdminProductsPageResult(
+      products: list,
+      summary: AdminInventorySummary(
+        totalProducts: total,
+        activeProducts: active,
+        inactiveProducts: inactive,
+        outOfStockProducts: outOfStock,
+      ),
+      currentPage: 1,
+      lastPage: 1,
+      total: list.length,
+    );
+  }
+
+  @override
+  Future<ProductModel?> getAdminProductById(String idProduct) async {
+    return getProductById(idProduct);
   }
 
   @override
@@ -384,31 +508,89 @@ class MockProductRepository implements ProductRepository {
 
   @override
   Future<List<ProductModel>> getLatestProducts({int limit = 6}) async {
-    final sorted = List<ProductModel>.from(_products)
+    final sorted = _products.where((p) => p.isAvailable).toList()
       ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
     return sorted.take(limit).toList();
   }
 
   @override
   Future<List<ProductModel>> getRecommendedProducts({int limit = 6}) async {
-    return _products.where((p) => p.isPopular).take(limit).toList();
+    return _products
+        .where((p) => p.isAvailable && p.isPopular)
+        .take(limit)
+        .toList();
   }
 
   @override
-  Future<void> addProduct(ProductModel product) async {
+  Future<ProductModel> addProduct(ProductModel product) async {
     _products.insert(0, product);
+    return product;
   }
 
   @override
-  Future<void> updateProduct(ProductModel product) async {
+  Future<ProductModel> updateProduct(ProductModel product) async {
     final index = _products.indexWhere((p) => p.idProduct == product.idProduct);
     if (index != -1) {
       _products[index] = product;
     }
+    return product;
+  }
+
+  @override
+  Future<ProductModel> updateProductStatus(
+    String idProduct,
+    bool isAvailable,
+  ) async {
+    final index = _products.indexWhere((p) => p.idProduct == idProduct);
+    if (index == -1) {
+      throw StateError('Produk tidak ditemukan');
+    }
+    final updated = _products[index].copyWith(isAvailable: isAvailable);
+    _products[index] = updated;
+    return updated;
   }
 
   @override
   Future<void> deleteProduct(String idProduct) async {
-    _products.removeWhere((p) => p.idProduct == idProduct);
+    final index = _products.indexWhere((p) => p.idProduct == idProduct);
+    if (index != -1) {
+      _products[index] = _products[index].copyWith(isAvailable: false);
+    }
+  }
+
+  @override
+  Future<UploadedProductImageResult> uploadProductImage({
+    required Uint8List bytes,
+    required String filename,
+  }) async {
+    return UploadedProductImageResult(
+      filename: filename,
+      path: '/api/v1/media/products/$filename',
+      imageUrl: 'assets/images/placeholder_bag.png',
+    );
+  }
+
+  @override
+  Future<ProductVariantModel> adjustVariantStock({
+    required String idVariant,
+    required int newStock,
+    int? expectedStock,
+    required String reason,
+  }) async {
+    for (int i = 0; i < _products.length; i++) {
+      final p = _products[i];
+      final vIdx = p.variants.indexWhere((v) => v.idVariant == idVariant);
+      if (vIdx != -1) {
+        final updatedVariant = p.variants[vIdx].copyWith(stock: newStock);
+        final nextVariants = List<ProductVariantModel>.from(p.variants);
+        nextVariants[vIdx] = updatedVariant;
+        final totalStock = nextVariants
+            .where((v) => v.isActive)
+            .fold<int>(0, (sum, v) => sum + v.stock);
+        _products[i] = p.copyWith(stock: totalStock, variants: nextVariants);
+        return updatedVariant;
+      }
+    }
+    throw StateError('Varian tidak ditemukan');
   }
 }

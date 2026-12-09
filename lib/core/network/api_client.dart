@@ -124,6 +124,96 @@ class ApiClient {
     return _sendRequest(method: 'PUT', path: path, body: body);
   }
 
+  Future<Map<String, dynamic>> patch(
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _sendRequest(method: 'PATCH', path: path, body: body);
+  }
+
+  Future<Map<String, dynamic>> delete(String path) async {
+    return _sendRequest(method: 'DELETE', path: path);
+  }
+
+  Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    required String fieldName,
+    required Uint8List bytes,
+    required String filename,
+    Map<String, String>? fields,
+    bool retriedCsrf = false,
+  }) async {
+    if (kIsWeb) {
+      await ensureCsrfCookie(force: retriedCsrf);
+    }
+
+    final uri = Uri.parse(ApiConfig.endpoint(path));
+    final request = http.MultipartRequest('POST', uri);
+    request.headers['Accept'] = 'application/json';
+    request.headers['X-Requested-With'] = 'XMLHttpRequest';
+
+    if (kIsWeb) {
+      final xsrf = readXsrfCookieToken();
+      if (xsrf != null && xsrf.isNotEmpty) {
+        request.headers['X-XSRF-TOKEN'] = xsrf;
+      }
+    } else if (_inMemoryBearerToken != null) {
+      request.headers['Authorization'] = 'Bearer $_inMemoryBearerToken';
+    }
+
+    if (fields != null && fields.isNotEmpty) {
+      request.fields.addAll(fields);
+    }
+
+    request.files.add(
+      http.MultipartFile.fromBytes(
+        fieldName,
+        bytes,
+        filename: filename,
+      ),
+    );
+
+    http.Response response;
+    try {
+      final streamed = await _client.send(request).timeout(timeout);
+      response = await http.Response.fromStream(streamed).timeout(timeout);
+    } on TimeoutException {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'timeout',
+        message: 'Waktu unggah ke server habis. Periksa koneksi Anda lalu coba lagi.',
+      );
+    } on ApiException {
+      rethrow;
+    } catch (_) {
+      throw const ApiException(
+        statusCode: 0,
+        code: 'network_error',
+        message:
+            'Tidak dapat terhubung ke server VELOURA. Pastikan backend Laravel berjalan.',
+      );
+    }
+
+    if (response.statusCode == 419 && kIsWeb && !retriedCsrf) {
+      _csrfInitialized = false;
+      return postMultipart(
+        path,
+        fieldName: fieldName,
+        bytes: bytes,
+        filename: filename,
+        fields: fields,
+        retriedCsrf: true,
+      );
+    }
+
+    final parsed = _parseJsonBody(response.body);
+    if (response.statusCode >= 200 && response.statusCode < 300) {
+      return parsed;
+    }
+
+    throw _buildApiException(response.statusCode, parsed);
+  }
+
   Future<Map<String, dynamic>> _sendRequest({
     required String method,
     required String path,
@@ -177,6 +267,19 @@ class ApiClient {
                 body: jsonEncode(body ?? const <String, dynamic>{}),
               )
               .timeout(timeout);
+          break;
+        case 'PATCH':
+          response = await _client
+              .patch(
+                uri,
+                headers: headers,
+                body: jsonEncode(body ?? const <String, dynamic>{}),
+              )
+              .timeout(timeout);
+          break;
+        case 'DELETE':
+          response =
+              await _client.delete(uri, headers: headers).timeout(timeout);
           break;
         default:
           throw UnsupportedError('HTTP method $method is not supported');
@@ -232,7 +335,9 @@ class ApiClient {
   }
 
   ApiException _buildApiException(int statusCode, Map<String, dynamic> body) {
-    final code = body['code'] is String ? body['code'] as String : null;
+    final code = body['error_code'] is String
+        ? body['error_code'] as String
+        : (body['code'] is String ? body['code'] as String : null);
     final rawMessage =
         body['message'] is String ? (body['message'] as String).trim() : '';
 

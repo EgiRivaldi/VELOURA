@@ -29,12 +29,36 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
   int _quantity = 1;
 
   void _initSelections(ProductModel product) {
+    final active = product.activeVariants;
+    if (active.isNotEmpty) {
+      final firstInStock = active.firstWhere(
+        (v) => v.availableStock > 0,
+        orElse: () => active.first,
+      );
+      _selectedColor ??= firstInStock.color;
+      _selectedSize ??= firstInStock.size;
+      return;
+    }
+
     if (_selectedSize == null && product.sizeList.isNotEmpty) {
       _selectedSize = product.sizeList.first;
     }
     if (_selectedColor == null && product.colorList.isNotEmpty) {
       _selectedColor = product.colorList.first;
     }
+  }
+
+  int _availableStockForSelection(ProductModel product) {
+    if (product.activeVariants.isNotEmpty &&
+        _selectedColor != null &&
+        _selectedSize != null) {
+      final matched = product.findVariant(
+        color: _selectedColor!,
+        size: _selectedSize!,
+      );
+      return matched?.availableStock ?? 0;
+    }
+    return product.effectiveAvailableStock;
   }
 
   Future<void> _handleAddToCart(ProductModel product) async {
@@ -111,7 +135,30 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
       error: (err, stack) => Scaffold(
         appBar: AppBar(title: const Text('Detail Produk')),
         body: Center(
-          child: Text('Gagal memuat produk: $err'),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  color: AppColors.error,
+                  size: 48,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Gagal memuat detail produk: $err',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  onPressed: () =>
+                      ref.invalidate(productDetailProvider(widget.idProduct)),
+                  child: const Text('Coba Lagi'),
+                ),
+              ],
+            ),
+          ),
         ),
       ),
       data: (product) {
@@ -119,18 +166,34 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           return Scaffold(
             appBar: AppBar(title: const Text('Detail Produk')),
             body: const Center(
-              child: Text('Produk tidak ditemukan'),
+              child: Text('Produk tidak ditemukan atau sudah dinonaktifkan.'),
             ),
           );
         }
 
         _initSelections(product);
         final isOutOfStock = product.isOutOfStock;
+        final selectedAvailableStock = _availableStockForSelection(product);
+        final isSelectedVariantUnavailable =
+            isOutOfStock || selectedAvailableStock <= 0;
+        final selectedVariant = (product.activeVariants.isNotEmpty &&
+                _selectedColor != null &&
+                _selectedSize != null)
+            ? product.findVariant(
+                color: _selectedColor!,
+                size: _selectedSize!,
+              )
+            : null;
+        if (_quantity > selectedAvailableStock && selectedAvailableStock > 0) {
+          _quantity = selectedAvailableStock;
+        }
         final cartItems = ref.watch(cartProvider).items;
         final currentQtyInCart = cartItems
             .where((i) => i.idProduct == product.idProduct)
             .fold(0, (sum, i) => sum + i.quantity);
-        final isMaxCartReached = currentQtyInCart >= product.stock;
+        final isMaxCartReached =
+            !isSelectedVariantUnavailable &&
+            currentQtyInCart >= selectedAvailableStock;
 
         return Scaffold(
           appBar: AppBar(
@@ -302,29 +365,33 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                               ),
                             ),
                           ),
-                          Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              const Icon(Icons.star_rounded,
-                                  color: Color(0xFFFFB300), size: 20),
-                              const SizedBox(width: 4),
-                              Text(
-                                '${product.rating}',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13,
+                          if (product.hasRealRating)
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(Icons.star_rounded,
+                                    color: Color(0xFFFFB300), size: 20),
+                                const SizedBox(width: 4),
+                                Text(
+                                  product.rating!.toStringAsFixed(1),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 13,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 4),
-                              Text(
-                                '(${product.reviewCount} ulasan)',
-                                style: const TextStyle(
-                                  color: AppColors.grey500,
-                                  fontSize: 12,
-                                ),
-                              ),
-                            ],
-                          ),
+                                if (product.reviewCount != null &&
+                                    product.reviewCount! > 0) ...[
+                                  const SizedBox(width: 4),
+                                  Text(
+                                    '(${product.reviewCount} ulasan)',
+                                    style: const TextStyle(
+                                      color: AppColors.grey500,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
                         ],
                       ),
                       const SizedBox(height: 12),
@@ -370,16 +437,16 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       ),
                       const SizedBox(height: 8),
 
-                      // Keterangan Stok Total
+                      // Keterangan Stok Varian / Total Nyata
                       Row(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Icon(
-                            isOutOfStock
+                            isSelectedVariantUnavailable
                                 ? Icons.cancel_outlined
                                 : Icons.check_circle_outline,
                             size: 16,
-                            color: isOutOfStock
+                            color: isSelectedVariantUnavailable
                                 ? AppColors.error
                                 : AppColors.success,
                           ),
@@ -388,11 +455,17 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                             child: Text(
                               isOutOfStock
                                   ? 'Stok produk habis di toko fisik VELOURA'
-                                  : 'Tersedia ${product.stock} pcs di toko fisik VELOURA (Stok Total)',
+                                  : product.activeVariants.isNotEmpty
+                                      ? (selectedVariant == null
+                                          ? 'Kombinasi warna $_selectedColor & ukuran $_selectedSize tidak tersedia'
+                                          : selectedVariant.availableStock > 0
+                                              ? 'Tersedia ${selectedVariant.availableStock} pcs untuk varian $_selectedColor / $_selectedSize (Total tersedia: ${product.effectiveAvailableStock} pcs)'
+                                              : 'Varian $_selectedColor / $_selectedSize sedang habis')
+                                      : 'Tersedia ${product.effectiveAvailableStock} pcs di toko fisik VELOURA',
                               style: TextStyle(
                                 fontSize: 12,
                                 fontWeight: FontWeight.w500,
-                                color: isOutOfStock
+                                color: isSelectedVariantUnavailable
                                     ? AppColors.error
                                     : AppColors.grey700,
                               ),
@@ -537,7 +610,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                                   ),
                                   IconButton(
                                     icon: const Icon(Icons.add, size: 18),
-                                    onPressed: _quantity < product.stock
+                                    onPressed: _quantity < selectedAvailableStock
                                         ? () => setState(() => _quantity++)
                                         : null,
                                   ),
@@ -636,13 +709,15 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                     child: PrimaryButton(
                       text: isOutOfStock
                           ? 'Stok Habis'
-                          : isMaxCartReached
-                              ? 'Maksimal di Keranjang ($currentQtyInCart/${product.stock})'
-                              : '+ Tambah ke Keranjang',
-                      icon: isOutOfStock || isMaxCartReached
+                          : isSelectedVariantUnavailable
+                              ? 'Varian Tidak Tersedia'
+                              : isMaxCartReached
+                                  ? 'Maksimal di Keranjang ($currentQtyInCart/$selectedAvailableStock)'
+                                  : '+ Tambah ke Keranjang',
+                      icon: isSelectedVariantUnavailable || isMaxCartReached
                           ? Icons.block
                           : Icons.add_shopping_cart_rounded,
-                      onPressed: isOutOfStock || isMaxCartReached
+                      onPressed: isSelectedVariantUnavailable || isMaxCartReached
                           ? null
                           : () => _handleAddToCart(product),
                     ),

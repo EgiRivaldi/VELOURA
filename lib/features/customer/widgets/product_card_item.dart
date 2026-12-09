@@ -169,25 +169,35 @@ class ProductCardItem extends StatelessWidget {
                               ),
                             ),
                             const SizedBox(width: 4),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.star_rounded,
-                                  size: 14,
-                                  color: Color(0xFFFFB300),
-                                ),
-                                const SizedBox(width: 2),
-                                Text(
-                                  product.rating.toString(),
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    fontWeight: FontWeight.w600,
-                                    color: AppColors.grey700,
+                            if (product.hasRealRating)
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.star_rounded,
+                                    size: 14,
+                                    color: Color(0xFFFFB300),
                                   ),
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    product.rating!.toStringAsFixed(1),
+                                    style: const TextStyle(
+                                      fontSize: 10,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.grey700,
+                                    ),
+                                  ),
+                                ],
+                              )
+                            else if (!isOutOfStock)
+                              Text(
+                                'Stok ${product.effectiveAvailableStock}',
+                                style: const TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w500,
+                                  color: AppColors.grey500,
                                 ),
-                              ],
-                            ),
+                              ),
                           ],
                         ),
                       ],

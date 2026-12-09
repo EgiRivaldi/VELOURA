@@ -50,6 +50,7 @@ class AppRoutes {
   static const String admin = '/admin';
   static const String adminLogin = '/admin-login';
   static const String adminAddProduct = '/admin/add-product';
+  static const String adminEditProduct = '/admin/edit-product/:id';
   static const String superAdmin = '/super-admin';
 }
 
@@ -286,6 +287,14 @@ List<RouteBase> _buildRoutes() => [
         path: AppRoutes.adminAddProduct,
         name: 'adminAddProduct',
         builder: (context, state) => const AddProductScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.adminEditProduct,
+        name: 'adminEditProduct',
+        builder: (context, state) {
+          final id = state.pathParameters['id'] ?? '';
+          return AddProductScreen(productId: id);
+        },
       ),
       GoRoute(
         path: AppRoutes.superAdmin,

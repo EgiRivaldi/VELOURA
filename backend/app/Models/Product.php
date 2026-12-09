@@ -15,25 +15,31 @@ class Product extends Model
     protected $primaryKey = 'id_product';
     public $timestamps = false;
 
+    const CREATED_AT = 'created_at';
     const UPDATED_AT = 'updated_at';
 
     protected $fillable = [
         'id_category',
         'product_name',
         'price',
+        'original_price',
         'stock',
         'sizes',
         'colors',
         'description',
         'image_url',
         'is_available',
+        'created_at',
         'updated_at',
     ];
 
     protected $casts = [
+        'id_category' => 'integer',
         'price' => 'integer',
+        'original_price' => 'integer',
         'stock' => 'integer',
         'is_available' => 'boolean',
+        'created_at' => 'datetime',
         'updated_at' => 'datetime',
     ];
 
@@ -58,6 +64,17 @@ class Product extends Model
         return $this->hasMany(ProductVariant::class, 'id_product', 'id_product')->where('is_active', true);
     }
 
+    public function orderItems(): HasMany
+    {
+        return $this->hasMany(OrderItem::class, 'id_product', 'id_product');
+    }
+
+    public function stockAdjustments(): HasMany
+    {
+        return $this->hasMany(StockAdjustment::class, 'id_product', 'id_product')
+            ->orderByDesc('id_adjustment');
+    }
+
     public function getSizeListAttribute(): array
     {
         if (empty(trim($this->sizes ?? ''))) {
@@ -79,27 +96,54 @@ class Product extends Model
     public function getTotalAvailableStockAttribute(): int
     {
         if ($this->relationLoaded('activeVariants') && $this->activeVariants->isNotEmpty()) {
-            return $this->activeVariants->sum(function ($variant) {
-                return $variant->available_stock;
-            });
+            return (int) $this->activeVariants->sum(fn ($variant) => $variant->available_stock);
         }
 
         if ($this->relationLoaded('variants') && $this->variants->isNotEmpty()) {
-            return $this->variants->where('is_active', true)->sum(function ($variant) {
-                return $variant->available_stock;
-            });
+            return (int) $this->variants
+                ->where('is_active', true)
+                ->sum(fn ($variant) => $variant->available_stock);
         }
 
-        return (int) $this->stock;
+        return max(0, (int) $this->stock);
+    }
+
+    public function getTotalReservedStockAttribute(): int
+    {
+        if ($this->relationLoaded('activeVariants') && $this->activeVariants->isNotEmpty()) {
+            return (int) $this->activeVariants->sum('reserved_stock');
+        }
+
+        if ($this->relationLoaded('variants') && $this->variants->isNotEmpty()) {
+            return (int) $this->variants->where('is_active', true)->sum('reserved_stock');
+        }
+
+        return 0;
     }
 
     /**
-     * Sinkronisasi nilai agregat stock dari varian-varian aktifnya.
+     * Sinkronisasi nilai agregat stock, sizes, dan colors dari varian aktif.
      */
     public function syncAggregateStock(): void
     {
-        $sum = $this->variants()->where('is_active', true)->sum('stock');
-        $this->update(['stock' => $sum]);
+        $active = $this->variants()->where('is_active', true)->get();
+        $sum = (int) $active->sum('stock');
+
+        $sizes = $active->pluck('size')->map(fn ($s) => trim((string) $s))->filter()->unique()->values()->all();
+        $colors = $active->pluck('color')->map(fn ($c) => trim((string) $c))->filter()->unique()->values()->all();
+
+        $updates = [
+            'stock' => $sum,
+            'updated_at' => now(),
+        ];
+
+        if (!empty($sizes)) {
+            $updates['sizes'] = mb_substr(implode(', ', $sizes), 0, 100);
+        }
+        if (!empty($colors)) {
+            $updates['colors'] = mb_substr(implode(', ', $colors), 0, 100);
+        }
+
+        $this->update($updates);
     }
 }
-

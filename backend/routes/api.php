@@ -1,9 +1,12 @@
 <?php
 
+use App\Http\Controllers\Api\V1\AdminCategoryController;
+use App\Http\Controllers\Api\V1\AdminProductController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
 use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\ProductController;
+use App\Http\Controllers\Api\V1\ProductMediaController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -40,15 +43,16 @@ Route::prefix('v1')->group(function () {
     });
 
     // ----------------------------------------------------------------------
-    // 2. KATALOG PRODUK & KATEGORI (PUBLIC)
+    // 2. KATALOG PRODUK, KATEGORI & MEDIA (PUBLIC READ-ONLY)
     // ----------------------------------------------------------------------
     Route::get('/categories', [CategoryController::class, 'index']);
     Route::get('/categories/{id}', [CategoryController::class, 'show']);
     Route::get('/products', [ProductController::class, 'index']);
     Route::get('/products/{id}', [ProductController::class, 'show']);
+    Route::get('/media/products/{filename}', [ProductMediaController::class, 'show']);
 
     // ----------------------------------------------------------------------
-    // 3. ROLE-BASED ACCESS CONTROL ENDPOINTS
+    // 3. ADMIN TOKO & SUPER ADMIN — PRODUK, KATEGORI & INVENTORI
     // ----------------------------------------------------------------------
     Route::middleware(['auth:sanctum', 'active', 'role:admin,super_admin'])->prefix('admin')->group(function () {
         Route::get('/ping', function () {
@@ -57,8 +61,33 @@ Route::prefix('v1')->group(function () {
                 'message' => 'Otorisasi Admin / Super Admin berhasil diverifikasi.',
             ]);
         });
+
+        // Pengelolaan Kategori
+        Route::get('/categories', [AdminCategoryController::class, 'index']);
+        Route::post('/categories', [AdminCategoryController::class, 'store']);
+        Route::put('/categories/{id}', [AdminCategoryController::class, 'update']);
+        Route::patch('/categories/{id}', [AdminCategoryController::class, 'update']);
+        Route::delete('/categories/{id}', [AdminCategoryController::class, 'destroy']);
+
+        // Pengelolaan Produk & Foto Produk
+        Route::get('/products', [AdminProductController::class, 'index']);
+        Route::post('/products', [AdminProductController::class, 'store']);
+        Route::get('/products/{id}', [AdminProductController::class, 'show']);
+        Route::put('/products/{id}', [AdminProductController::class, 'update']);
+        Route::patch('/products/{id}', [AdminProductController::class, 'update']);
+        Route::patch('/products/{id}/status', [AdminProductController::class, 'updateStatus']);
+        Route::delete('/products/{id}', [AdminProductController::class, 'destroy']);
+
+        Route::post('/uploads/product-image', [AdminProductController::class, 'uploadImage']);
+        Route::post('/products/{id}/image', [AdminProductController::class, 'uploadProductImage']);
+
+        // Penyesuaian Stok Varian (Transaksional + Audit)
+        Route::post('/variants/{id}/adjust-stock', [AdminProductController::class, 'adjustStock']);
     });
 
+    // ----------------------------------------------------------------------
+    // 4. SUPER ADMIN ONLY
+    // ----------------------------------------------------------------------
     Route::middleware(['auth:sanctum', 'active', 'role:super_admin'])->prefix('super-admin')->group(function () {
         Route::get('/ping', function () {
             return response()->json([
