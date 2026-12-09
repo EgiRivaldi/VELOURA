@@ -60,11 +60,11 @@
             "php": "8.0.30"
         },
         "audit": {
-            "block": false
+            "block": true
         },
         "policy": {
             "advisories": {
-                "block": false
+                "block": true
             }
         }
     },

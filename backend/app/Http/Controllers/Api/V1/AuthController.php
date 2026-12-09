@@ -16,7 +16,12 @@ class AuthController extends Controller
      */
     public function register(Request $request): JsonResponse
     {
-        $validator = Validator::make($request->all(), [
+        $normalizedInput = $request->all();
+        if (isset($normalizedInput['email']) && is_string($normalizedInput['email'])) {
+            $normalizedInput['email'] = strtolower(trim($normalizedInput['email']));
+        }
+
+        $validator = Validator::make($normalizedInput, [
             'full_name' => 'required|string|max:100',
             'email' => 'required|string|email|max:100|unique:users,email',
             'password' => 'required|string|min:8|confirmed',
@@ -78,7 +83,12 @@ class AuthController extends Controller
      */
     public function login(Request $request): JsonResponse
     {
-        $validator = Validator::make($request->all(), [
+        $normalizedInput = $request->all();
+        if (isset($normalizedInput['email']) && is_string($normalizedInput['email'])) {
+            $normalizedInput['email'] = strtolower(trim($normalizedInput['email']));
+        }
+
+        $validator = Validator::make($normalizedInput, [
             'email' => 'required|string',
             'password' => 'required|string',
         ], [
@@ -101,7 +111,7 @@ class AuthController extends Controller
             ->orWhere('username', $identifier)
             ->first();
 
-        if (!$user || !Hash::check($password, $user->password)) {
+        if (!$user || empty($user->password) || !Hash::check($password, $user->password)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Kredensial tidak valid. Email/username atau kata sandi salah.',
@@ -157,7 +167,7 @@ class AuthController extends Controller
      */
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $request->user()->currentAccessToken()?->delete();
 
         return response()->json([
             'success' => true,

@@ -34,7 +34,18 @@ class CategoryController extends Controller
      */
     public function show($id): JsonResponse
     {
-        $category = Category::withCount('products')->find($id);
+        if (!ctype_digit((string) $id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kategori tidak ditemukan.',
+            ], 404);
+        }
+
+        $category = Category::withCount([
+            'products' => function ($query) {
+                $query->where('is_available', true);
+            },
+        ])->find((int) $id);
 
         if (!$category) {
             return response()->json([

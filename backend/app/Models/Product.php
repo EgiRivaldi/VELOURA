@@ -78,11 +78,18 @@ class Product extends Model
 
     public function getTotalAvailableStockAttribute(): int
     {
+        if ($this->relationLoaded('activeVariants') && $this->activeVariants->isNotEmpty()) {
+            return $this->activeVariants->sum(function ($variant) {
+                return $variant->available_stock;
+            });
+        }
+
         if ($this->relationLoaded('variants') && $this->variants->isNotEmpty()) {
             return $this->variants->where('is_active', true)->sum(function ($variant) {
                 return $variant->available_stock;
             });
         }
+
         return (int) $this->stock;
     }
 

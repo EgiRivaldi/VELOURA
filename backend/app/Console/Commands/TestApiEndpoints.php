@@ -35,9 +35,15 @@ class TestApiEndpoints extends Command
      */
     public function handle(): int
     {
+        $dbName = (string) DB::connection()->getDatabaseName();
+        if (!str_ends_with($dbName, '_test') && $dbName !== ':memory:') {
+            $this->error("DITOLAK: Command test:api hanya boleh dijalankan pada database testing terisolasi (*_test), bukan '{$dbName}'. Jalankan dengan --env=testing.");
+            return 1;
+        }
+
         $this->info("================================================================================");
-        $this->info("AUTOMATED FEATURE & INTEGRATION TESTING: TWINSLADY KEDATON REST API");
-        $this->info("Target Database: " . DB::connection()->getDatabaseName());
+        $this->info("AUTOMATED FEATURE & INTEGRATION TESTING: VELOURA REST API");
+        $this->info("Target Database: " . $dbName);
         $this->info("================================================================================\n");
 
         $kernel = app()->make(\Illuminate\Contracts\Http\Kernel::class);

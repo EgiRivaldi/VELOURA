@@ -2,21 +2,29 @@
 
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\HealthController;
 use App\Http\Controllers\Api\V1\ProductController;
 use Illuminate\Support\Facades\Route;
 
 /*
 |--------------------------------------------------------------------------
-| API Routes — Twinslady Kedaton Backend REST API (v1)
+| API Routes — VELOURA Backend REST API (v1)
 |--------------------------------------------------------------------------
 */
 
 Route::prefix('v1')->group(function () {
     // ----------------------------------------------------------------------
-    // 1. AUTENTIKASI (PUBLIC & PROTECTED)
+    // 0. HEALTH CHECK (PUBLIC, NON-SENSITIVE)
     // ----------------------------------------------------------------------
-    Route::post('/auth/register', [AuthController::class, 'register']);
-    Route::post('/auth/login', [AuthController::class, 'login']);
+    Route::get('/health', [HealthController::class, 'show']);
+
+    // ----------------------------------------------------------------------
+    // 1. AUTENTIKASI (PUBLIC RATE-LIMITED & PROTECTED)
+    // ----------------------------------------------------------------------
+    Route::middleware('throttle:auth')->group(function () {
+        Route::post('/auth/register', [AuthController::class, 'register']);
+        Route::post('/auth/login', [AuthController::class, 'login']);
+    });
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/auth/me', [AuthController::class, 'me']);
@@ -32,7 +40,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/products/{id}', [ProductController::class, 'show']);
 
     // ----------------------------------------------------------------------
-    // 3. ROLE-BASED ACCESS CONTROL TESTING ENDPOINTS
+    // 3. ROLE-BASED ACCESS CONTROL ENDPOINTS
     // ----------------------------------------------------------------------
     Route::middleware(['auth:sanctum', 'role:admin,super_admin'])->prefix('admin')->group(function () {
         Route::get('/ping', function () {
