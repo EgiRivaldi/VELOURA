@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/widgets/product_image_widget.dart';
 import '../../../data/models/product_model.dart';
+import '../providers/wishlist_provider.dart';
 
-class ProductCardItem extends StatelessWidget {
+class ProductCardItem extends ConsumerWidget {
   final ProductModel product;
 
   const ProductCardItem({
@@ -13,8 +15,9 @@ class ProductCardItem extends StatelessWidget {
   });
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isOutOfStock = product.isOutOfStock;
+    final isWishlisted = ref.watch(isInWishlistProvider(product.idProduct));
 
     return Card(
       elevation: 2,
@@ -67,6 +70,48 @@ class ProductCardItem extends StatelessWidget {
                         ),
                       ),
                     ),
+
+                  // Tombol Favorit / Wishlist tersinkronisasi dengan database
+                  Positioned(
+                    top: 6,
+                    right: 6,
+                    child: Material(
+                      color: AppColors.white.withValues(alpha: 0.9),
+                      shape: const CircleBorder(),
+                      elevation: 1,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: () async {
+                          final ok = await ref
+                              .read(wishlistProvider.notifier)
+                              .toggleWishlist(product);
+                          if (!ok && context.mounted) {
+                            final err =
+                                ref.read(wishlistProvider.notifier).lastError ??
+                                    'Gagal memperbarui wishlist.';
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(err),
+                                backgroundColor: AppColors.error,
+                              ),
+                            );
+                          }
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.all(6),
+                          child: Icon(
+                            isWishlisted
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            size: 16,
+                            color: isWishlisted
+                                ? AppColors.primary
+                                : AppColors.grey700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
 
                   // Badge Stok Habis
                   if (isOutOfStock)

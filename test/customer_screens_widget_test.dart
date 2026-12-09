@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:twinslady_kedaton/core/theme/app_theme.dart';
 import 'package:twinslady_kedaton/data/models/product_model.dart';
+import 'package:twinslady_kedaton/data/repositories/cart_repository.dart';
 import 'package:twinslady_kedaton/data/repositories/category_repository.dart';
 import 'package:twinslady_kedaton/data/repositories/product_repository.dart';
 import 'package:twinslady_kedaton/features/customer/cart_screen.dart';
@@ -79,6 +80,9 @@ void main() {
         (WidgetTester tester) async {
       await tester.pumpWidget(
         ProviderScope(
+          overrides: [
+            cartRepositoryProvider.overrideWithValue(MockCartRepository()),
+          ],
           child: MaterialApp(
             theme: AppTheme.lightTheme,
             home: const CartScreen(),
@@ -96,7 +100,11 @@ void main() {
     testWidgets(
         'CartScreen displays items, calculated subtotal, and quantity controls',
         (WidgetTester tester) async {
-      final container = ProviderContainer();
+      final container = ProviderContainer(
+        overrides: [
+          cartRepositoryProvider.overrideWithValue(MockCartRepository()),
+        ],
+      );
       addTearDown(container.dispose);
 
       final sampleProduct = ProductModel(

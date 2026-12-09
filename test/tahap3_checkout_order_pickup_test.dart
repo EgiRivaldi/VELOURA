@@ -428,9 +428,9 @@ void main() {
         await tester.pumpAndSettle();
 
         // Verify key Click & Collect UI components
-        expect(find.text('Toko VELOURA'), findsWidgets);
-        expect(find.text('Lokasi Pengambilan Barang'), findsWidgets);
-        expect(find.text('Metode Pembayaran Online'), findsWidgets);
+        expect(find.text('VELOURA'), findsWidgets);
+        expect(find.text('Pengambilan Barang di Toko'), findsWidgets);
+        expect(find.text('Metode Pembayaran'), findsWidgets);
         expect(find.text('Rincian Pembayaran'), findsWidgets);
       }
 

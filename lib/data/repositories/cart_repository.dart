@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import '../models/cart_item_model.dart';
 import '../models/product_model.dart';
 
@@ -16,6 +17,9 @@ abstract class CartRepository {
   int getTotalQuantityForProduct(String userId, String idProduct);
 }
 
+/// Fixture keranjang khusus automated tests.
+/// Mode operasional menggunakan [ApiCartRepository].
+@visibleForTesting
 class MockCartRepository implements CartRepository {
   final List<CartItemModel> _items = [];
   int _idCounter = 0;

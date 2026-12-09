@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/order_model.dart';
+import '../../../data/repositories/api_order_repository.dart';
 import '../../auth/auth_provider.dart';
 import '../../customer/providers/order_provider.dart';
 import '../../customer/providers/product_provider.dart';
@@ -10,12 +11,34 @@ final adminOrderFilterProvider = StateProvider<String>((ref) => 'all');
 
 final adminOrdersListProvider = FutureProvider<List<OrderModel>>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user != null && user.isBackendSynced) {
-    // Isolasi data: akun admin nyata tidak menerima pesanan dummy
-    return [];
-  }
   final repo = ref.watch(orderRepositoryProvider);
   final filter = ref.watch(adminOrderFilterProvider);
+
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+      return const [];
+    }
+    final statusFilter = switch (filter) {
+      'menunggu_pembayaran' => OrderStatus.menungguPembayaran,
+      'diproses' => OrderStatus.diproses,
+      'siap_diambil' => OrderStatus.siapDiambil,
+      'selesai' => OrderStatus.selesai,
+      'dibatalkan' => OrderStatus.dibatalkan,
+      'kedaluwarsa' => OrderStatus.kedaluwarsa,
+      _ => null,
+    };
+    final result = await repo.getAdminOrdersWithSummary(
+      statusFilter: statusFilter,
+    );
+    if (filter == 'verifikasi') {
+      return result.orders
+          .where((o) =>
+              o.orderStatus == OrderStatus.menungguPembayaran &&
+              o.paymentStatus == 'pending_verification')
+          .toList(growable: false);
+    }
+    return result.orders;
+  }
 
   await repo.checkAndExpireOrders();
   final allOrders = await repo.getAllOrders();
@@ -89,10 +112,18 @@ class AdminDashboardStats {
 final adminIncomingPaymentsProvider =
     FutureProvider<List<OrderModel>>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user != null && user.isBackendSynced) {
-    return [];
-  }
   final repo = ref.watch(orderRepositoryProvider);
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+      return const [];
+    }
+    final res = await repo.getAdminOrdersWithSummary();
+    // Hanya pesanan berstatus paid yang masuk daftar pembayaran masuk
+    return res.orders
+        .where((o) => o.paymentStatus == 'paid')
+        .toList(growable: false);
+  }
+
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
   final paid = all.where((o) => o.paymentStatus == 'paid').toList();
@@ -107,20 +138,35 @@ final adminIncomingPaymentsProvider =
 final adminDashboardStatsProvider =
     FutureProvider<AdminDashboardStats>((ref) async {
   final user = ref.watch(currentUserProvider);
-  if (user != null && user.isBackendSynced) {
-    return const AdminDashboardStats(
-      totalOrders: 0,
-      pesananBaru: 0,
+  final repo = ref.watch(orderRepositoryProvider);
+
+  if (repo is ApiOrderRepository) {
+    if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+      return const AdminDashboardStats(
+        totalOrders: 0,
+        pesananBaru: 0,
+        menungguVerifikasi: 0,
+        diproses: 0,
+        siapDiambil: 0,
+        selesai: 0,
+        totalPenjualanTerverifikasi: 0,
+      );
+    }
+    final res = await repo.getAdminOrdersWithSummary();
+    final s = res.summary;
+    return AdminDashboardStats(
+      totalOrders: s.totalOrders,
+      pesananBaru: s.pendingPaymentCount,
       menungguVerifikasi: 0,
-      diproses: 0,
-      siapDiambil: 0,
-      selesai: 0,
-      totalPenjualanTerverifikasi: 0,
-      jumlahTransaksiMasuk: 0,
+      diproses: s.processingCount,
+      siapDiambil: s.readyPickupCount,
+      selesai: s.completedCount,
+      totalPenjualanTerverifikasi: s.verifiedRevenue,
+      jumlahTransaksiMasuk: s.paidOrdersCount,
       uangMasukHariIni: 0,
     );
   }
-  final repo = ref.watch(orderRepositoryProvider);
+
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
   final now = DateTime.now();
@@ -245,4 +291,3 @@ class AdminOrderController {
 final adminOrderControllerProvider = Provider<AdminOrderController>((ref) {
   return AdminOrderController(ref);
 });
-

@@ -1,24 +1,47 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../core/network/api_client.dart';
 import '../../../data/models/product_model.dart';
+import '../../../data/repositories/wishlist_repository.dart';
 import '../../auth/auth_provider.dart';
-import 'product_provider.dart';
+
+/// Repository wishlist operasional berbasis Laravel REST API + MariaDB.
+final wishlistRepositoryProvider = Provider<WishlistRepository>((ref) {
+  final apiClient = ref.watch(apiClientProvider);
+  return ApiWishlistRepository(apiClient: apiClient);
+});
 
 class WishlistNotifier extends StateNotifier<List<ProductModel>> {
-  final Ref _ref;
+  final WishlistRepository _repository;
+  final bool canSync;
+  String? _lastError;
+  bool _isLoading = false;
 
-  WishlistNotifier(this._ref, {bool seedDemo = false}) : super([]) {
-    if (seedDemo) {
-      _initDemoWishlist();
+  String? get lastError => _lastError;
+  bool get isLoading => _isLoading;
+
+  WishlistNotifier(this._repository, {required this.canSync})
+      : super(const []) {
+    if (canSync) {
+      loadWishlist();
     }
   }
 
-  Future<void> _initDemoWishlist() async {
-    // Muat produk awal ke wishlist sebagai sampel
-    final repo = _ref.read(productRepositoryProvider);
-    final products = await repo.getProducts();
-    if (products.isNotEmpty) {
-      // Ambil 2 produk teratas sebagai item demo wishlist
-      state = products.take(2).toList();
+  Future<void> loadWishlist() async {
+    if (!canSync) {
+      state = const [];
+      return;
+    }
+    _isLoading = true;
+    _lastError = null;
+    try {
+      final items = await _repository.getWishlist();
+      if (mounted) {
+        state = items;
+      }
+    } catch (e) {
+      _lastError = e is ApiException ? e.displayMessage : '$e';
+    } finally {
+      _isLoading = false;
     }
   }
 
@@ -26,29 +49,72 @@ class WishlistNotifier extends StateNotifier<List<ProductModel>> {
     return state.any((p) => p.idProduct == idProduct);
   }
 
-  void toggleWishlist(ProductModel product) {
-    if (isInWishlist(product.idProduct)) {
+  Future<bool> toggleWishlist(ProductModel product) async {
+    _lastError = null;
+    final alreadyIn = isInWishlist(product.idProduct);
+
+    // Optimistic update lalu sinkronkan ke backend
+    final previous = state;
+    if (alreadyIn) {
       state = state.where((p) => p.idProduct != product.idProduct).toList();
     } else {
-      state = [...state, product];
+      state = [product, ...state];
+    }
+
+    if (!canSync) {
+      return true;
+    }
+
+    try {
+      if (alreadyIn) {
+        await _repository.removeFromWishlist(product.idProduct);
+      } else {
+        await _repository.addToWishlist(product.idProduct);
+      }
+      return true;
+    } catch (e) {
+      // Rollback state bila server menolak
+      if (mounted) {
+        state = previous;
+      }
+      _lastError = e is ApiException ? e.displayMessage : '$e';
+      return false;
     }
   }
 
-  void removeFromWishlist(String idProduct) {
+  Future<bool> removeFromWishlist(String idProduct) async {
+    _lastError = null;
+    final previous = state;
     state = state.where((p) => p.idProduct != idProduct).toList();
+
+    if (!canSync) {
+      return true;
+    }
+
+    try {
+      await _repository.removeFromWishlist(idProduct);
+      return true;
+    } catch (e) {
+      if (mounted) {
+        state = previous;
+      }
+      _lastError = e is ApiException ? e.displayMessage : '$e';
+      return false;
+    }
   }
 
   void clearWishlist() {
-    state = [];
+    state = const [];
   }
 }
 
 final wishlistProvider =
     StateNotifierProvider<WishlistNotifier, List<ProductModel>>((ref) {
+  final repo = ref.watch(wishlistRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  // Isolasi data: pengguna nyata mulai dengan wishlist kosong hingga API wishlist tersedia
-  final useDemoFixture = user != null && !user.isBackendSynced;
-  return WishlistNotifier(ref, seedDemo: useDemoFixture);
+  // Reset otomatis saat logout atau berganti akun; hanya Customer yang memiliki wishlist
+  final canSync = user != null && user.isCustomer && user.isBackendSynced;
+  return WishlistNotifier(repo, canSync: canSync);
 });
 
 final isInWishlistProvider =
@@ -61,4 +127,3 @@ final wishlistCountProvider = Provider<int>((ref) {
   final wishlist = ref.watch(wishlistProvider);
   return wishlist.length;
 });
-

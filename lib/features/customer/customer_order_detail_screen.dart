@@ -44,7 +44,26 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
         error: (err, _) => Center(
           child: Padding(
             padding: const EdgeInsets.all(24),
-            child: Text('Gagal memuat detail pesanan: $err'),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                const Icon(
+                  Icons.cloud_off_rounded,
+                  color: AppColors.error,
+                  size: 48,
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Gagal memuat detail pesanan: $err',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  onPressed: () => ref.invalidate(orderDetailProvider(idOrder)),
+                  child: const Text('Coba Lagi'),
+                ),
+              ],
+            ),
           ),
         ),
         data: (order) {
@@ -53,7 +72,7 @@ class CustomerOrderDetailScreen extends ConsumerWidget {
           }
 
           // Isolasi data: customer hanya dapat melihat pesanan miliknya
-          if (user?.role == 'customer' && order.idUser != currentUserId) {
+          if (user?.isCustomer == true && order.idUser != currentUserId) {
             return Center(
               child: Padding(
                 padding: const EdgeInsets.all(24),

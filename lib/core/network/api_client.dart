@@ -113,8 +113,14 @@ class ApiClient {
   Future<Map<String, dynamic>> post(
     String path, {
     Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
   }) async {
-    return _sendRequest(method: 'POST', path: path, body: body);
+    return _sendRequest(
+      method: 'POST',
+      path: path,
+      body: body,
+      extraHeaders: extraHeaders,
+    );
   }
 
   Future<Map<String, dynamic>> put(
@@ -218,6 +224,7 @@ class ApiClient {
     required String method,
     required String path,
     Map<String, dynamic>? body,
+    Map<String, String>? extraHeaders,
     bool retriedCsrf = false,
   }) async {
     final isMutating = method != 'GET' && method != 'HEAD';
@@ -229,6 +236,7 @@ class ApiClient {
     final headers = <String, String>{
       'Accept': 'application/json',
       'X-Requested-With': 'XMLHttpRequest',
+      ...?extraHeaders,
     };
 
     if (isMutating) {
@@ -308,6 +316,7 @@ class ApiClient {
         method: method,
         path: path,
         body: body,
+        extraHeaders: extraHeaders,
         retriedCsrf: true,
       );
     }

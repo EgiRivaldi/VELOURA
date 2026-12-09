@@ -1,12 +1,17 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AdminCategoryController;
+use App\Http\Controllers\Api\V1\AdminOrderController;
 use App\Http\Controllers\Api\V1\AdminProductController;
 use App\Http\Controllers\Api\V1\AuthController;
+use App\Http\Controllers\Api\V1\CartController;
 use App\Http\Controllers\Api\V1\CategoryController;
+use App\Http\Controllers\Api\V1\CheckoutController;
 use App\Http\Controllers\Api\V1\HealthController;
+use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductMediaController;
+use App\Http\Controllers\Api\V1\WishlistController;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -52,7 +57,33 @@ Route::prefix('v1')->group(function () {
     Route::get('/media/products/{filename}', [ProductMediaController::class, 'show']);
 
     // ----------------------------------------------------------------------
-    // 3. ADMIN TOKO & SUPER ADMIN — PRODUK, KATEGORI & INVENTORI
+    // 3. TRANSAKSI CUSTOMER (WISHLIST, KERANJANG, CHECKOUT, PESANAN)
+    // ----------------------------------------------------------------------
+    Route::middleware(['auth:sanctum', 'active', 'role:customer'])->group(function () {
+        // Wishlist
+        Route::get('/wishlist', [WishlistController::class, 'index']);
+        Route::post('/wishlist', [WishlistController::class, 'store']);
+        Route::delete('/wishlist/{productId}', [WishlistController::class, 'destroy']);
+
+        // Keranjang Belanja
+        Route::get('/cart', [CartController::class, 'index']);
+        Route::post('/cart/items', [CartController::class, 'store']);
+        Route::patch('/cart/items/{id}', [CartController::class, 'update']);
+        Route::delete('/cart/items/{id}', [CartController::class, 'destroy']);
+        Route::delete('/cart', [CartController::class, 'clear']);
+
+        // Checkout & Reservasi Stok (Phase 4: tanpa payment gateway eksternal)
+        Route::post('/checkout/preview', [CheckoutController::class, 'preview']);
+        Route::post('/checkout', [CheckoutController::class, 'store']);
+
+        // Riwayat & Pembatalan Pesanan Customer
+        Route::get('/orders', [OrderController::class, 'index']);
+        Route::get('/orders/{id}', [OrderController::class, 'show']);
+        Route::post('/orders/{id}/cancel', [OrderController::class, 'cancel']);
+    });
+
+    // ----------------------------------------------------------------------
+    // 4. ADMIN TOKO & SUPER ADMIN — PRODUK, KATEGORI, INVENTORI & VISIBILITAS PESANAN
     // ----------------------------------------------------------------------
     Route::middleware(['auth:sanctum', 'active', 'role:admin,super_admin'])->prefix('admin')->group(function () {
         Route::get('/ping', function () {
@@ -83,10 +114,14 @@ Route::prefix('v1')->group(function () {
 
         // Penyesuaian Stok Varian (Transaksional + Audit)
         Route::post('/variants/{id}/adjust-stock', [AdminProductController::class, 'adjustStock']);
+
+        // Visibilitas Pesanan Nyata (Read-Only pada Phase 4; pemenuhan & pickup code pada Phase 6)
+        Route::get('/orders', [AdminOrderController::class, 'index']);
+        Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
     });
 
     // ----------------------------------------------------------------------
-    // 4. SUPER ADMIN ONLY
+    // 5. SUPER ADMIN ONLY
     // ----------------------------------------------------------------------
     Route::middleware(['auth:sanctum', 'active', 'role:super_admin'])->prefix('super-admin')->group(function () {
         Route::get('/ping', function () {

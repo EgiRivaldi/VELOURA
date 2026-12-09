@@ -1,5 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 import 'dart:math';
+import 'package:flutter/foundation.dart';
 import '../models/cart_item_model.dart';
 import '../models/notification_model.dart';
 import '../models/order_model.dart';
@@ -60,6 +61,9 @@ abstract class OrderRepository {
   Future<int> checkAndExpireOrders({DateTime? currentTime});
 }
 
+/// Fixture pesanan khusus automated tests.
+/// Mode operasional menggunakan [ApiOrderRepository].
+@visibleForTesting
 class MockOrderRepository implements OrderRepository {
   final ProductRepository? _productRepo;
   final PaymentRepository? _paymentRepo;
