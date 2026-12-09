@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../data/models/order_model.dart';
 import 'admin_shell.dart';
+import '../super_admin/providers/sa_store_admins_provider.dart';
 import 'providers/admin_order_provider.dart';
 
 class AdminDashboardPage extends ConsumerWidget {
@@ -14,6 +15,7 @@ class AdminDashboardPage extends ConsumerWidget {
     final statsAsync = ref.watch(adminDashboardStatsProvider);
     final ordersAsync = ref.watch(adminOrdersListProvider);
     final incomingAsync = ref.watch(adminIncomingPaymentsProvider);
+    final opDashAsync = ref.watch(adminOperationalDashboardProvider);
 
     return Scaffold(
       backgroundColor: AppColors.background,
@@ -26,6 +28,7 @@ class AdminDashboardPage extends ConsumerWidget {
           ref.invalidate(adminDashboardStatsProvider);
           ref.invalidate(adminOrdersListProvider);
           ref.invalidate(adminIncomingPaymentsProvider);
+          ref.invalidate(adminOperationalDashboardProvider);
         },
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
@@ -254,6 +257,142 @@ class AdminDashboardPage extends ConsumerWidget {
               ),
               const SizedBox(height: 24),
 
+              // Ringkasan Produk & Inventori Operasional (Nyata dari MariaDB)
+              Text(
+                'Ringkasan Produk & Inventori Toko',
+                style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.bold,
+                      color: AppColors.darkText,
+                    ),
+              ),
+              const SizedBox(height: 8),
+              opDashAsync.when(
+                loading: () => const Center(child: CircularProgressIndicator()),
+                error: (err, _) => Text('Gagal memuat inventori: $err'),
+                data: (opData) {
+                  final prod =
+                      opData['products'] as Map<String, dynamic>? ?? {};
+                  final lowList = (prod['low_stock_variants'] as List? ?? [])
+                      .whereType<Map<String, dynamic>>()
+                      .toList();
+                  final recentInv =
+                      (opData['recent_inventory_activities'] as List? ?? [])
+                          .whereType<Map<String, dynamic>>()
+                          .toList();
+
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Card(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14)),
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceAround,
+                            children: [
+                              _miniOp('Aktif', '${prod['active'] ?? 0}',
+                                  AppColors.success),
+                              _miniOp('Nonaktif', '${prod['inactive'] ?? 0}',
+                                  AppColors.grey700),
+                              _miniOp('Habis', '${prod['out_of_stock'] ?? 0}',
+                                  AppColors.error),
+                              _miniOp(
+                                  'Stok Rendah',
+                                  '${prod['low_stock_variants_count'] ?? 0}',
+                                  const Color(0xFFE65100)),
+                            ],
+                          ),
+                        ),
+                      ),
+                      if (lowList.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Card(
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Varian Stok Rendah',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                    color: Color(0xFFE65100),
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ...lowList.take(5).map((v) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.spaceBetween,
+                                        children: [
+                                          Expanded(
+                                            child: Text(
+                                              '${v['product_name']} (${v['color']}/${v['size']})',
+                                              style:
+                                                  const TextStyle(fontSize: 11),
+                                              overflow: TextOverflow.ellipsis,
+                                            ),
+                                          ),
+                                          Text(
+                                            'Tersedia: ${v['available_stock']}',
+                                            style: const TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: AppColors.error,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    )),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                      if (recentInv.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Card(
+                          shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14)),
+                          child: Padding(
+                            padding: const EdgeInsets.all(12),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Aktivitas Inventori Terbaru',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.bold,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                ...recentInv.take(5).map((a) => Padding(
+                                      padding: const EdgeInsets.only(bottom: 4),
+                                      child: Text(
+                                        '${a['product_name']} (${a['variant_label']}): ${a['previous_stock']} -> ${a['new_stock']} (${a['reason']})',
+                                        style: const TextStyle(
+                                          fontSize: 11,
+                                          color: AppColors.grey700,
+                                        ),
+                                      ),
+                                    )),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+              const SizedBox(height: 24),
+
               // Riwayat Uang Masuk Terbaru
               Text(
                 'Riwayat Uang Masuk Terbaru',
@@ -430,6 +569,24 @@ class AdminDashboardPage extends ConsumerWidget {
           ),
         ),
       ),
+    );
+  }
+  Widget _miniOp(String label, String value, Color color) {
+    return Column(
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: color,
+          ),
+        ),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 10, color: AppColors.grey700),
+        ),
+      ],
     );
   }
 }

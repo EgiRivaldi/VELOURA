@@ -580,23 +580,7 @@ class OrderReservationService
 
     public function storeInfoPayload(): array
     {
-        $name = trim((string) config('veloura.store.name', 'VELOURA'));
-        $address = trim((string) config('veloura.store.address', ''));
-        $phone = trim((string) config('veloura.store.phone', ''));
-        $hours = trim((string) config('veloura.store.hours', ''));
-
-        $isConfigured = $address !== '';
-
-        return [
-            'name' => $name !== '' ? $name : 'VELOURA',
-            'address' => $isConfigured ? $address : null,
-            'phone' => $phone !== '' ? $phone : null,
-            'hours' => $hours !== '' ? $hours : null,
-            'is_configured' => $isConfigured,
-            'status_message' => $isConfigured
-                ? 'Pengambilan langsung di toko (Click & Collect).'
-                : 'Konfigurasi alamat dan jam operasional toko belum diatur oleh pengelola.',
-        ];
+        return app(\App\Services\Store\StoreSettingsService::class)->publicStoreInfo();
     }
 
     private function loadOwnedCartItems(User $user, ?array $cartItemIds = null, bool $forUpdate = false): Collection

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\AdminCategoryController;
+use App\Http\Controllers\Api\V1\AdminDashboardController;
 use App\Http\Controllers\Api\V1\AdminOrderController;
 use App\Http\Controllers\Api\V1\AdminPickupController;
 use App\Http\Controllers\Api\V1\AdminProductController;
@@ -15,6 +16,10 @@ use App\Http\Controllers\Api\V1\OrderController;
 use App\Http\Controllers\Api\V1\PaymentController;
 use App\Http\Controllers\Api\V1\ProductController;
 use App\Http\Controllers\Api\V1\ProductMediaController;
+use App\Http\Controllers\Api\V1\StoreAdminManagementController;
+use App\Http\Controllers\Api\V1\StoreSettingsController;
+use App\Http\Controllers\Api\V1\SuperAdminDashboardController;
+use App\Http\Controllers\Api\V1\SuperAdminReportController;
 use App\Http\Controllers\Api\V1\WishlistController;
 use Illuminate\Support\Facades\Route;
 
@@ -29,6 +34,7 @@ Route::prefix('v1')->group(function () {
     // 0. HEALTH CHECK (PUBLIC, NON-SENSITIVE)
     // ----------------------------------------------------------------------
     Route::get('/health', [HealthController::class, 'show']);
+    Route::get('/store/info', [StoreSettingsController::class, 'publicInfo']);
 
     // ----------------------------------------------------------------------
     // 1. AUTENTIKASI (PUBLIC RATE-LIMITED & PROTECTED)
@@ -141,6 +147,10 @@ Route::prefix('v1')->group(function () {
         // Penyesuaian Stok Varian (Transaksional + Audit)
         Route::post('/variants/{id}/adjust-stock', [AdminProductController::class, 'adjustStock']);
 
+        // Dashboard Operasional & Pengaturan Toko (Admin Toko & Super Admin)
+        Route::get('/dashboard', [AdminDashboardController::class, 'show']);
+        Route::get('/store-settings', [StoreSettingsController::class, 'show']);
+
         // Pengelolaan Pesanan & Click & Collect Fulfillment (Phase 6)
         Route::get('/orders', [AdminOrderController::class, 'index']);
         Route::get('/orders/{id}', [AdminOrderController::class, 'show']);
@@ -155,7 +165,7 @@ Route::prefix('v1')->group(function () {
     });
 
     // ----------------------------------------------------------------------
-    // 5. SUPER ADMIN ONLY
+    // 5. SUPER ADMIN ONLY — MANAJEMEN ADMIN TOKO, DASHBOARD BISNIS, LAPORAN & AUDIT
     // ----------------------------------------------------------------------
     Route::middleware(['auth:sanctum', 'active', 'role:super_admin'])->prefix('super-admin')->group(function () {
         Route::get('/ping', function () {
@@ -164,5 +174,28 @@ Route::prefix('v1')->group(function () {
                 'message' => 'Otorisasi Khusus Super Admin berhasil diverifikasi.',
             ]);
         });
+
+        // Dashboard Bisnis & Audit Log Administratif
+        Route::get('/dashboard', [SuperAdminDashboardController::class, 'show']);
+        Route::get('/audit-logs', [SuperAdminDashboardController::class, 'auditLogs']);
+
+        // Manajemen Akun Admin Toko
+        Route::get('/admins', [StoreAdminManagementController::class, 'index']);
+        Route::get('/admins/{id}', [StoreAdminManagementController::class, 'show']);
+        Route::post('/admins', [StoreAdminManagementController::class, 'store']);
+        Route::patch('/admins/{id}', [StoreAdminManagementController::class, 'update']);
+        Route::patch('/admins/{id}/status', [StoreAdminManagementController::class, 'updateStatus']);
+        Route::post('/admins/{id}/reset-password', [StoreAdminManagementController::class, 'resetPassword']);
+
+        // Laporan Penjualan, Transaksi, Produk Terlaris, Inventori & Ekspor CSV/PDF
+        Route::get('/reports/sales', [SuperAdminReportController::class, 'sales']);
+        Route::get('/reports/sales/export', [SuperAdminReportController::class, 'export'])
+            ->middleware('throttle:20,1');
+        Route::get('/reports/transactions', [SuperAdminReportController::class, 'transactions']);
+        Route::get('/reports/best-selling-products', [SuperAdminReportController::class, 'bestSellingProducts']);
+        Route::get('/reports/inventory', [SuperAdminReportController::class, 'inventory']);
+
+        // Pengaturan Toko Click & Collect Persisten
+        Route::put('/store-settings', [StoreSettingsController::class, 'update']);
     });
 });

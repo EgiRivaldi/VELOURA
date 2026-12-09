@@ -1,37 +1,78 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../../../data/models/user_model.dart';
+import '../../../data/repositories/api_dashboard_repository.dart';
+import '../../../data/repositories/api_report_repository.dart';
+import '../../../data/repositories/api_store_admin_repository.dart';
+import '../../../data/repositories/api_store_settings_repository.dart';
+import '../../auth/auth_provider.dart';
 
-class StoreAdminsNotifier extends StateNotifier<List<UserModel>> {
-  StoreAdminsNotifier() : super([]);
-
-  void addAdminByName(String name) {
-    final trimmedName = name.trim();
-    if (trimmedName.isEmpty) return;
-
-    final slug = trimmedName
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]'), '')
-        .trim();
-    final email = '${slug.isEmpty ? "admin" : slug}@veloura.test';
-
-    final newAdmin = UserModel(
-      id: 'usr_admin_${DateTime.now().millisecondsSinceEpoch}',
-      name: trimmedName,
-      email: email,
-      role: UserRole.admin,
-      phone: '0812${DateTime.now().millisecondsSinceEpoch % 100000000}',
-    );
-
-    state = [...state, newAdmin];
-  }
-
-  void removeAdmin(String idAdmin) {
-    state = state.where((admin) => admin.id != idAdmin).toList();
-  }
-}
-
-final storeAdminsProvider =
-    StateNotifierProvider<StoreAdminsNotifier, List<UserModel>>((ref) {
-  return StoreAdminsNotifier();
+final storeAdminRepositoryProvider = Provider<ApiStoreAdminRepository>((ref) {
+  return ApiStoreAdminRepository(apiClient: ref.watch(apiClientProvider));
 });
 
+final dashboardRepositoryProvider = Provider<ApiDashboardRepository>((ref) {
+  return ApiDashboardRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final reportRepositoryProvider = Provider<ApiReportRepository>((ref) {
+  return ApiReportRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final storeSettingsRepositoryProvider =
+    Provider<ApiStoreSettingsRepository>((ref) {
+  return ApiStoreSettingsRepository(apiClient: ref.watch(apiClientProvider));
+});
+
+final storeAdminSearchProvider = StateProvider<String>((ref) => '');
+
+/// Daftar Admin Toko nyata dari MariaDB (khusus Super Admin).
+final storeAdminsListProvider =
+    FutureProvider<List<StoreAdminAccount>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || !user.isSuperAdmin) return const [];
+  final search = ref.watch(storeAdminSearchProvider);
+  final repo = ref.watch(storeAdminRepositoryProvider);
+  return repo.listAdmins(search: search);
+});
+
+/// Dashboard operasional nyata Admin Toko (`GET /api/v1/admin/dashboard`).
+final adminOperationalDashboardProvider =
+    FutureProvider<Map<String, dynamic>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || (!user.isAdmin && !user.isSuperAdmin)) return const {};
+  return ref.watch(dashboardRepositoryProvider).getAdminOperationalDashboard();
+});
+
+/// Filter environment & periode Dashboard Super Admin.
+final saDashboardEnvironmentProvider =
+    StateProvider<String>((ref) => 'sandbox');
+final saDashboardPeriodProvider = StateProvider<String>((ref) => 'month');
+
+/// Dashboard bisnis nyata Super Admin (`GET /api/v1/super-admin/dashboard`).
+final superAdminBusinessDashboardProvider =
+    FutureProvider<Map<String, dynamic>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || !user.isSuperAdmin) return const {};
+  final env = ref.watch(saDashboardEnvironmentProvider);
+  final period = ref.watch(saDashboardPeriodProvider);
+  return ref.watch(dashboardRepositoryProvider).getSuperAdminDashboard(
+        period: period,
+        environment: env,
+      );
+});
+
+/// Pengaturan toko Click & Collect nyata (`GET /api/v1/admin/store-settings`).
+final storeSettingsProvider = FutureProvider<StoreSettingsModel>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || (!user.isAdmin && !user.isSuperAdmin)) {
+    return const StoreSettingsModel();
+  }
+  return ref.watch(storeSettingsRepositoryProvider).getAdminSettings();
+});
+
+/// Log audit administratif Super Admin (`GET /api/v1/super-admin/audit-logs`).
+final saAuditLogsProvider =
+    FutureProvider<List<Map<String, dynamic>>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user == null || !user.isSuperAdmin) return const [];
+  return ref.watch(dashboardRepositoryProvider).getAuditLogs(perPage: 30);
+});

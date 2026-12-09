@@ -15,14 +15,27 @@ class SuperAdminShell extends StatefulWidget {
 
 class _SuperAdminShellState extends State<SuperAdminShell> {
   int _currentIndex = 0;
+  final Set<int> _visitedTabs = {0};
 
-  final _pages = const [
-    SADashboardPage(),
-    SAStoreAdminsPage(),
-    SAPaymentsPage(),
-    SAReportsPage(),
-    SAProfilePage(),
-  ];
+  Widget _buildTab(int index) {
+    if (!_visitedTabs.contains(index)) {
+      return const SizedBox.shrink();
+    }
+    switch (index) {
+      case 0:
+        return const SADashboardPage();
+      case 1:
+        return const SAStoreAdminsPage();
+      case 2:
+        return const SAPaymentsPage();
+      case 3:
+        return const SAReportsPage();
+      case 4:
+        return const SAProfilePage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
 
   static const _items = [
     DockItem(
@@ -55,11 +68,17 @@ class _SuperAdminShellState extends State<SuperAdminShell> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      body: IndexedStack(index: _currentIndex, children: _pages),
+      body: IndexedStack(
+        index: _currentIndex,
+        children: List.generate(5, _buildTab),
+      ),
       bottomNavigationBar: FloatingDock(
         items: _items,
         currentIndex: _currentIndex,
-        onSelected: (i) => setState(() => _currentIndex = i),
+        onSelected: (i) => setState(() {
+          _visitedTabs.add(i);
+          _currentIndex = i;
+        }),
       ),
     );
   }

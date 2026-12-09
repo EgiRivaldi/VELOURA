@@ -10,20 +10,50 @@ import 'admin_profile_page.dart';
 
 final adminTabProvider = StateProvider<int>((ref) => 0);
 
-class AdminShell extends ConsumerWidget {
+class AdminShell extends ConsumerStatefulWidget {
   const AdminShell({super.key});
 
-  static const _pages = [
-    AdminDashboardPage(),
-    AdminProductsPage(),
-    AdminOrdersPage(),
-    AdminNotificationsPage(),
-    AdminProfilePage(),
-  ];
+  @override
+  ConsumerState<AdminShell> createState() => _AdminShellState();
+}
+
+class _AdminShellState extends ConsumerState<AdminShell> {
+  final Set<int> _visitedTabs = {0};
+
+  Widget _buildTab(int index) {
+    if (!_visitedTabs.contains(index)) {
+      return const SizedBox.shrink();
+    }
+    switch (index) {
+      case 0:
+        return const AdminDashboardPage();
+      case 1:
+        return const AdminProductsPage();
+      case 2:
+        return const AdminOrdersPage();
+      case 3:
+        return const AdminNotificationsPage();
+      case 4:
+        return const AdminProfilePage();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  void _onSelect(int index) {
+    final prev = ref.read(adminTabProvider);
+    setState(() => _visitedTabs.add(index));
+    ref.read(adminTabProvider.notifier).state = index;
+    if (index == 3 && prev != 3) {
+      ref.invalidate(adminNotificationsProvider);
+      ref.invalidate(adminUnreadCountProvider);
+    }
+  }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final currentIndex = ref.watch(adminTabProvider);
+    _visitedTabs.add(currentIndex);
     final unreadAsync = ref.watch(adminUnreadCountProvider);
     final unreadCount = unreadAsync.valueOrNull ?? 0;
 
@@ -35,10 +65,13 @@ class AdminShell extends ConsumerWidget {
         }
       },
       child: Scaffold(
-        body: IndexedStack(index: currentIndex, children: _pages),
+        body: IndexedStack(
+          index: currentIndex,
+          children: List.generate(5, _buildTab),
+        ),
         bottomNavigationBar: FloatingDock(
           currentIndex: currentIndex,
-          onSelected: (i) => ref.read(adminTabProvider.notifier).state = i,
+          onSelected: _onSelect,
           items: [
             const DockItem(
               icon: Icons.dashboard_outlined,

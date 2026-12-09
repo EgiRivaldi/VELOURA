@@ -30,6 +30,9 @@ class User extends Authenticatable
         'remember_token',
         'role',
         'is_active',
+        'must_change_password',
+        'deactivated_at',
+        'deactivated_by',
         'profile_photo',
         'auth_provider',
         'provider_uid',
@@ -58,6 +61,9 @@ class User extends Authenticatable
      */
     protected $casts = [
         'is_active' => 'boolean',
+        'must_change_password' => 'boolean',
+        'deactivated_at' => 'datetime',
+        'deactivated_by' => 'integer',
         'email_verified_at' => 'datetime',
         'created_at' => 'datetime',
     ];

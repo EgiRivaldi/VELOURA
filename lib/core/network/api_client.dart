@@ -110,11 +110,14 @@ class ApiClient {
     return _sendRequest(method: 'GET', path: path);
   }
 
-  /// Mengunduh respons biner terautentikasi (mis. gambar QRIS dari proxy Laravel).
-  Future<Uint8List> getBytes(String path) async {
+  /// Mengunduh respons biner terautentikasi (mis. gambar QRIS, ekspor CSV/PDF laporan).
+  Future<Uint8List> getBytes(
+    String path, {
+    String accept = 'image/png,image/jpeg,image/webp,*/*',
+  }) async {
     final uri = Uri.parse(ApiConfig.endpoint(path));
     final headers = <String, String>{
-      'Accept': 'image/png,image/jpeg,image/webp,*/*',
+      'Accept': accept,
       'X-Requested-With': 'XMLHttpRequest',
     };
 

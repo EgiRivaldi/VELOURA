@@ -3,14 +3,29 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_colors.dart';
 import '../notifications/providers/notification_provider.dart';
-import 'providers/sa_order_provider.dart';
+import 'providers/sa_store_admins_provider.dart';
 
 class SADashboardPage extends ConsumerWidget {
   const SADashboardPage({super.key});
 
+  String _rupiah(int amount) {
+    final str = amount.toString();
+    final buffer = StringBuffer();
+    int count = 0;
+    for (int i = str.length - 1; i >= 0; i--) {
+      buffer.write(str[i]);
+      count++;
+      if (count % 3 == 0 && i > 0) {
+        buffer.write('.');
+      }
+    }
+    return 'Rp ${buffer.toString().split('').reversed.join()}';
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final statsAsync = ref.watch(saDashboardStatsProvider);
+    final dashAsync = ref.watch(superAdminBusinessDashboardProvider);
+    final env = ref.watch(saDashboardEnvironmentProvider);
     final unreadAsync = ref.watch(saUnreadCountProvider);
     final unreadCount = unreadAsync.valueOrNull ?? 0;
 
@@ -37,261 +52,274 @@ class SADashboardPage extends ConsumerWidget {
       ),
       body: RefreshIndicator(
         onRefresh: () async {
-          ref.invalidate(saDashboardStatsProvider);
+          ref.invalidate(superAdminBusinessDashboardProvider);
           ref.invalidate(saUnreadCountProvider);
+          try {
+            await ref.read(superAdminBusinessDashboardProvider.future);
+          } catch (_) {}
         },
-        child: SingleChildScrollView(
+        child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              // Header Card
-              Container(
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  gradient: const LinearGradient(
-                    colors: [Color(0xFF26212B), AppColors.accent],
-                  ),
-                  borderRadius: BorderRadius.circular(16),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
+          children: [
+            // Header Card
+            Container(
+              padding: const EdgeInsets.all(18),
+              decoration: BoxDecoration(
+                gradient: const LinearGradient(
+                  colors: [Color(0xFF26212B), AppColors.accent],
                 ),
-                child: const Row(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.query_stats_rounded,
+                      color: AppColors.white, size: 36),
+                  SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Owner Monitoring Panel VELOURA',
+                          style: TextStyle(
+                            color: AppColors.white,
+                            fontSize: 16,
+                            fontWeight: FontWeight.bold,
+                          ),
+                        ),
+                        SizedBox(height: 2),
+                        Text(
+                          'Data Nyata MariaDB • Click & Collect Metrics',
+                          style: TextStyle(
+                            color: AppColors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            // Toggle Environment (Sandbox vs Production)
+            Row(
+              children: [
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Sandbox (Simulasi)')),
+                    selected: env == 'sandbox',
+                    selectedColor: const Color(0xFFFFF3E0),
+                    onSelected: (_) => ref
+                        .read(saDashboardEnvironmentProvider.notifier)
+                        .state = 'sandbox',
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: ChoiceChip(
+                    label: const Center(child: Text('Production (Nyata)')),
+                    selected: env == 'production',
+                    selectedColor: AppColors.success.withValues(alpha: 0.16),
+                    onSelected: (_) => ref
+                        .read(saDashboardEnvironmentProvider.notifier)
+                        .state = 'production',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+
+            dashAsync.when(
+              loading: () => const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(32),
+                  child: CircularProgressIndicator(),
+                ),
+              ),
+              error: (err, _) => Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    children: [
+                      Text('Gagal memuat dashboard: $err',
+                          textAlign: TextAlign.center),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        onPressed: () =>
+                            ref.invalidate(superAdminBusinessDashboardProvider),
+                        child: const Text('Coba Lagi'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              data: (data) {
+                final lifetime =
+                    data['lifetime_metrics'] as Map<String, dynamic>? ?? {};
+                final period =
+                    data['period_metrics'] as Map<String, dynamic>? ?? {};
+                final periodInfo =
+                    data['period'] as Map<String, dynamic>? ?? {};
+
+                final prodRev =
+                    (period['production_verified_revenue'] as num?)?.toInt() ??
+                        0;
+                final prodCount =
+                    (period['production_verified_count'] as num?)?.toInt() ?? 0;
+                final sandboxSales =
+                    (period['sandbox_sales_total'] as num?)?.toInt() ?? 0;
+                final sandboxCount =
+                    (period['sandbox_verified_count'] as num?)?.toInt() ?? 0;
+                final reconCount =
+                    (lifetime['reconciliation_required_count'] as num?)
+                            ?.toInt() ??
+                        0;
+
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Icon(Icons.query_stats_rounded,
-                        color: AppColors.white, size: 36),
-                    SizedBox(width: 14),
-                    Expanded(
+                    // Production Revenue Card (Selalu terpisah dari Sandbox)
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(16),
+                      decoration: BoxDecoration(
+                        color: AppColors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: AppColors.success.withValues(alpha: 0.45),
+                          width: 1.4,
+                        ),
+                      ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Owner Monitoring Panel VELOURA',
-                            style: TextStyle(
-                              color: AppColors.white,
-                              fontSize: 16,
+                            'Pendapatan Production Terverifikasi (${periodInfo['start_date'] ?? ''} s/d ${periodInfo['end_date'] ?? ''})',
+                            style: const TextStyle(
+                                fontSize: 11, color: AppColors.grey700),
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            _rupiah(prodRev),
+                            style: const TextStyle(
+                              fontSize: 22,
                               fontWeight: FontWeight.bold,
+                              color: AppColors.success,
                             ),
                           ),
-                          SizedBox(height: 2),
                           Text(
-                            'VELOURA • Click & Collect Metrics',
-                            style: TextStyle(
-                              color: AppColors.white,
-                              fontSize: 12,
+                            '$prodCount transaksi Production terverifikasi',
+                            style: const TextStyle(
+                                fontSize: 11, color: AppColors.grey500),
+                          ),
+                          const Divider(height: 18),
+                          Text(
+                            'Penjualan Sandbox (Simulasi): ${_rupiah(sandboxSales)} ($sandboxCount transaksi) - Terisolasi dari Production',
+                            style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: Color(0xFFE65100),
                             ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 20),
+                    const SizedBox(height: 14),
 
-              Text(
-                'Performa Penjualan & Transaksi',
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.bold,
-                      color: AppColors.darkText,
-                    ),
-              ),
-              const SizedBox(height: 12),
-
-              statsAsync.when(
-                loading: () => const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: CircularProgressIndicator(),
-                  ),
-                ),
-                error: (err, _) => Text('Gagal memuat performa: $err'),
-                data: (stats) {
-                  return Column(
-                    children: [
-                      // Total Revenue Highlight
+                    if (reconCount > 0) ...[
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(18),
+                        padding: const EdgeInsets.all(12),
                         decoration: BoxDecoration(
-                          color: AppColors.white,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: AppColors.success.withValues(alpha: 0.4),
-                            width: 1.5,
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: AppColors.cardShadow,
-                              blurRadius: 8,
-                              offset: Offset(0, 2),
-                            ),
-                          ],
+                          color: AppColors.error.withValues(alpha: 0.1),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: AppColors.error),
                         ),
-                        child: Row(
-                          children: [
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: AppColors.success.withValues(alpha: 0.12),
-                                shape: BoxShape.circle,
-                              ),
-                              child: const Icon(
-                                Icons.monetization_on_rounded,
-                                color: AppColors.success,
-                                size: 32,
-                              ),
-                            ),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text(
-                                    'Total Pembayaran Terverifikasi (Production)',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: AppColors.grey700,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 2),
-                                  Text(
-                                    stats.formattedRevenue,
-                                    style: const TextStyle(
-                                      fontSize: 22,
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.success,
-                                    ),
-                                  ),
-                                  Text(
-                                    '${stats.pembayaranBerhasil} transaksi Production terkonfirmasi',
-                                    style: const TextStyle(
-                                      fontSize: 11,
-                                      color: AppColors.grey500,
-                                    ),
-                                  ),
-                                  if (stats.sandboxSettledCount > 0) ...[
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Sandbox Simulator: ${stats.sandboxSettledCount} transaksi (${stats.formattedSandboxRevenue}) - Tidak masuk pendapatan nyata',
-                                      style: const TextStyle(
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w600,
-                                        color: Color(0xFFE65100),
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Perhatian: Terdapat $reconCount transaksi yang memerlukan rekonsiliasi pembayaran.',
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.bold,
+                            color: AppColors.error,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 14),
-
-                      // Grid Metrik
-                      GridView.count(
-                        shrinkWrap: true,
-                        physics: const NeverScrollableScrollPhysics(),
-                        crossAxisCount: 2,
-                        crossAxisSpacing: 12,
-                        mainAxisSpacing: 12,
-                        childAspectRatio: 1.4,
-                        children: [
-                          _SAMetricCard(
-                            icon: Icons.receipt_long,
-                            label: 'Total Semua Pesanan',
-                            value: '${stats.totalPesanan}',
-                            color: AppColors.primary,
-                          ),
-                          _SAMetricCard(
-                            icon: Icons.pending_actions_rounded,
-                            label: 'Menunggu Verifikasi',
-                            value: '${stats.menungguVerifikasi}',
-                            color: const Color(0xFFE65100),
-                          ),
-                          _SAMetricCard(
-                            icon: Icons.storefront_rounded,
-                            label: 'Siap Diambil di Toko',
-                            value: '${stats.siapDiambil}',
-                            color: const Color(0xFF8E24AA),
-                          ),
-                          _SAMetricCard(
-                            icon: Icons.check_circle_rounded,
-                            label: 'Pesanan Selesai',
-                            value: '${stats.pesananSelesai}',
-                            color: AppColors.success,
-                          ),
-                        ],
-                      ),
                     ],
-                  );
-                },
-              ),
-              const SizedBox(height: 20),
 
-              // Navigasi Cepat
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: AppColors.white,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
                     const Text(
-                      'Operasional Toko & Pengawasan',
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.bold,
-                        color: AppColors.darkText,
-                      ),
+                      'Ringkasan Entitas (Lifetime) & Periode',
+                      style:
+                          TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
                     ),
                     const SizedBox(height: 10),
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.payments_outlined,
-                          color: AppColors.primary),
-                      title: const Text('Lihat Riwayat Pembayaran Masuk'),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                          size: 14),
-                      onTap: () {
-                        // Switch ke tab payments (index 2)
-                        // atau navigasi
-                      },
-                    ),
-                    const Divider(height: 1),
-                    ListTile(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      leading: const Icon(Icons.notifications_active_outlined,
-                          color: AppColors.accent),
-                      title: const Text('Notifikasi & Log Aktivitas Sistem'),
-                      trailing: const Icon(Icons.arrow_forward_ios_rounded,
-                          size: 14),
-                      onTap: () {
-                        context.push('/sa-notifications');
-                      },
+                    GridView.count(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      crossAxisCount: 2,
+                      crossAxisSpacing: 12,
+                      mainAxisSpacing: 12,
+                      childAspectRatio: 1.5,
+                      children: [
+                        _MetricTile(
+                          icon: Icons.people_outline,
+                          label: 'Total Customer',
+                          value: '${lifetime['total_customers'] ?? 0}',
+                          color: AppColors.primary,
+                        ),
+                        _MetricTile(
+                          icon: Icons.admin_panel_settings_outlined,
+                          label: 'Admin Toko Aktif',
+                          value: '${lifetime['active_store_admins'] ?? 0}',
+                          color: const Color(0xFF8E24AA),
+                        ),
+                        _MetricTile(
+                          icon: Icons.inventory_2_outlined,
+                          label: 'Produk Aktif',
+                          value: '${lifetime['active_products'] ?? 0}',
+                          color: AppColors.info,
+                        ),
+                        _MetricTile(
+                          icon: Icons.style_outlined,
+                          label: 'Total Varian',
+                          value: '${lifetime['total_variants'] ?? 0}',
+                          color: AppColors.accent,
+                        ),
+                        _MetricTile(
+                          icon: Icons.receipt_long,
+                          label: 'Pesanan (Periode)',
+                          value: '${period['total_orders'] ?? 0}',
+                          color: const Color(0xFFE65100),
+                        ),
+                        _MetricTile(
+                          icon: Icons.check_circle_outline,
+                          label: 'Pesanan Selesai',
+                          value: '${period['completed_orders'] ?? 0}',
+                          color: AppColors.success,
+                        ),
+                      ],
                     ),
                   ],
-                ),
-              ),
-            ],
-          ),
+                );
+              },
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _SAMetricCard extends StatelessWidget {
+class _MetricTile extends StatelessWidget {
   final IconData icon;
   final String label;
   final String value;
   final Color color;
 
-  const _SAMetricCard({
+  const _MetricTile({
     required this.icon,
     required this.label,
     required this.value,
@@ -300,48 +328,43 @@ class _SAMetricCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: AppColors.white,
+        borderRadius: BorderRadius.circular(16),
+        boxShadow: const [
+          BoxShadow(
+            color: AppColors.cardShadow,
+            blurRadius: 6,
+            offset: Offset(0, 2),
+          ),
+        ],
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Icon(icon, color: color, size: 22),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                  color: color,
+                ),
               ),
-              child: Icon(icon, color: color, size: 20),
-            ),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  value,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.bold,
-                    color: color,
-                  ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 11,
-                    color: AppColors.grey700,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ),
+              Text(
+                label,
+                style: const TextStyle(fontSize: 11, color: AppColors.grey700),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
