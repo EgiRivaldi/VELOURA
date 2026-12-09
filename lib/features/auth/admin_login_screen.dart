@@ -7,6 +7,7 @@ import 'package:twinslady_kedaton/core/theme/app_colors.dart';
 import 'package:twinslady_kedaton/core/widgets/app_text_field.dart';
 import 'package:twinslady_kedaton/core/widgets/primary_button.dart';
 import 'package:twinslady_kedaton/data/models/user_model.dart';
+import 'package:twinslady_kedaton/data/repositories/auth_repository.dart';
 import 'auth_provider.dart';
 import 'login_transition_screen.dart';
 
@@ -30,57 +31,62 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
     super.dispose();
   }
 
-  void _fillCredentials(String email, String password) {
-    setState(() {
-      _emailController.text = email;
-      _passwordController.text = password;
-    });
-  }
-
   Future<void> _handleAdminLogin() async {
     if (!_formKey.currentState!.validate()) return;
+    if (ref.read(authLoadingProvider)) return;
 
     ref.read(authLoadingProvider.notifier).state = true;
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      final user = await repo.login(
+        _emailController.text.trim(),
+        _passwordController.text,
+        portal: 'admin',
+      );
 
-    final repo = ref.read(authRepositoryProvider);
-    final user = await repo.login(
-      _emailController.text.trim(),
-      _passwordController.text,
-    );
+      if (!mounted) return;
 
-    ref.read(authLoadingProvider.notifier).state = false;
-
-    if (!mounted) return;
-
-    if (user != null) {
-      if (user.role == UserRole.admin || user.role == UserRole.superAdmin) {
-        ref.read(currentUserProvider.notifier).state = user;
-        context.go(
-          AppRoutes.authTransition,
-          extra: LoginTransitionArgs(
-            targetRoute: targetRouteForRole(user.role),
-            userName: user.name,
-            role: user.role,
-          ),
-        );
+      if (user != null) {
+        if (user.role == UserRole.admin || user.role == UserRole.superAdmin) {
+          ref.read(currentUserProvider.notifier).state = user;
+          ref.read(authSessionCheckedProvider.notifier).state = true;
+          context.go(
+            AppRoutes.authTransition,
+            extra: LoginTransitionArgs(
+              targetRoute: targetRouteForRole(user.role),
+              userName: user.name,
+              role: user.role,
+            ),
+          );
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Akun ini adalah akun Pelanggan. Silakan gunakan halaman login utama.',
+              ),
+              backgroundColor: AppColors.warning,
+            ),
+          );
+        }
       } else {
-        // Akun adalah customer, bukan admin/super admin
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text(
-              'Akun ini adalah akun Pelanggan. Silakan gunakan halaman login utama.',
-            ),
-            backgroundColor: AppColors.warning,
+            content: Text('Email atau password admin tidak valid.'),
+            backgroundColor: AppColors.error,
           ),
         );
       }
-    } else {
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Email atau password admin tidak valid.'),
-          backgroundColor: AppColors.error,
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor:
+              e.code == 'portal_mismatch' ? AppColors.warning : AppColors.error,
         ),
       );
+    } finally {
+      ref.read(authLoadingProvider.notifier).state = false;
     }
   }
 
@@ -94,7 +100,11 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
         backgroundColor: Colors.transparent,
         elevation: 0,
         leading: IconButton(
-          icon: const Icon(Icons.arrow_back_ios_new, size: 20, color: AppColors.darkText),
+          icon: const Icon(
+            Icons.arrow_back_ios_new,
+            size: 20,
+            color: AppColors.darkText,
+          ),
           onPressed: () => context.pop(),
         ),
         title: const Text(
@@ -118,7 +128,6 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // Badge Header Admin
                     Center(
                       child: Container(
                         width: 76,
@@ -139,7 +148,6 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 20),
-
                     Text(
                       'Masuk Admin & Super Admin',
                       style: Theme.of(context).textTheme.headlineSmall?.copyWith(
@@ -157,8 +165,6 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 24),
-
-                    // Kotak Info Keamanan
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -170,13 +176,19 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                       ),
                       child: Row(
                         children: [
-                          const Icon(Icons.lock_clock_outlined,
-                              size: 20, color: AppColors.primary),
+                          const Icon(
+                            Icons.lock_clock_outlined,
+                            size: 20,
+                            color: AppColors.primary,
+                          ),
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Akses halaman ini terbatas bagi akun Admin Toko atau Super Admin terdaftar.',
-                              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                              'Akses halaman ini terbatas bagi akun Admin Toko atau Super Admin resmi yang terdaftar di sistem.',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .bodySmall
+                                  ?.copyWith(
                                     color: AppColors.grey700,
                                     fontSize: 11.5,
                                   ),
@@ -186,8 +198,6 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                       ),
                     ),
                     const SizedBox(height: 24),
-
-                    // Input Email Admin
                     AppTextField(
                       controller: _emailController,
                       hintText: 'Email Admin / Super Admin',
@@ -204,8 +214,6 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                       },
                     ),
                     const SizedBox(height: 16),
-
-                    // Input Password Admin
                     AppTextField(
                       controller: _passwordController,
                       hintText: 'Password',
@@ -231,110 +239,12 @@ class _AdminLoginScreenState extends ConsumerState<AdminLoginScreen> {
                       },
                     ),
                     const SizedBox(height: 24),
-
-                    // Tombol Masuk Admin
                     PrimaryButton(
                       text: 'Masuk Admin',
                       isLoading: isLoading,
-                      onPressed: _handleAdminLogin,
-                    ),
-                    const SizedBox(height: 28),
-
-                    // Pilihan Cepat Kredensial Demo Admin
-                    Container(
-                      padding: const EdgeInsets.all(14),
-                      decoration: BoxDecoration(
-                        color: AppColors.lightPink,
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(
-                          color: AppColors.secondary.withValues(alpha: 0.3),
-                        ),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
-                            children: [
-                              const Icon(Icons.vpn_key_outlined,
-                                  size: 16, color: AppColors.accent),
-                              const SizedBox(width: 6),
-                              Text(
-                                'Kredensial Demo Cepat:',
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .bodySmall
-                                    ?.copyWith(
-                                      fontWeight: FontWeight.bold,
-                                      color: AppColors.accent,
-                                      fontSize: 12,
-                                    ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 10),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () => _fillCredentials(
-                                    'admin@demo.test',
-                                    'admin123',
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    backgroundColor: AppColors.white,
-                                    side: const BorderSide(
-                                        color: AppColors.primary, width: 1),
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 8, horizontal: 8),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Admin Toko',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.primary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton(
-                                  onPressed: () => _fillCredentials(
-                                    'superadmin@demo.test',
-                                    'superadmin123',
-                                  ),
-                                  style: OutlinedButton.styleFrom(
-                                    backgroundColor: AppColors.white,
-                                    side: const BorderSide(
-                                        color: AppColors.accent, width: 1),
-                                    padding: const EdgeInsets.symmetric(
-                                        vertical: 8, horizontal: 8),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                  ),
-                                  child: const Text(
-                                    'Super Admin',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.accent,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ],
-                      ),
+                      onPressed: isLoading ? null : _handleAdminLogin,
                     ),
                     const SizedBox(height: 24),
-
-                    // Kembali ke login pelanggan
                     Center(
                       child: TextButton.icon(
                         onPressed: () => context.pop(),

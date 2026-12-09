@@ -36,6 +36,7 @@ return [
         'Content-Type',
         'Origin',
         'X-Requested-With',
+        'X-XSRF-TOKEN',
         'X-Idempotency-Key',
     ],
 
@@ -43,6 +44,6 @@ return [
 
     'max_age' => 0,
 
-    'supports_credentials' => false,
+    'supports_credentials' => true,
 
 ];

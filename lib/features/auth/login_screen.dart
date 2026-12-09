@@ -1,13 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:twinslady_kedaton/core/constants/app_constants.dart';
 import 'package:twinslady_kedaton/core/router/app_router.dart';
 import 'package:twinslady_kedaton/core/theme/app_colors.dart';
-import 'package:twinslady_kedaton/core/constants/app_constants.dart';
 import 'package:twinslady_kedaton/core/widgets/app_logo_widget.dart';
 import 'package:twinslady_kedaton/core/widgets/app_text_field.dart';
 import 'package:twinslady_kedaton/core/widgets/primary_button.dart';
 import 'package:twinslady_kedaton/data/models/user_model.dart';
+import 'package:twinslady_kedaton/data/repositories/auth_repository.dart';
 import 'auth_provider.dart';
 import 'google_auth_service.dart';
 import 'login_transition_screen.dart';
@@ -35,27 +36,42 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _handleLogin() async {
     if (!_formKey.currentState!.validate()) return;
+    if (ref.read(authLoadingProvider)) return;
 
     ref.read(authLoadingProvider.notifier).state = true;
+    try {
+      final repo = ref.read(authRepositoryProvider);
+      final user = await repo.login(
+        _emailController.text.trim(),
+        _passwordController.text,
+        portal: UserRole.customer,
+      );
 
-    final repo = ref.read(authRepositoryProvider);
-    final user = await repo.login(
-      _emailController.text.trim(),
-      _passwordController.text,
-    );
+      if (!mounted) return;
 
-    ref.read(authLoadingProvider.notifier).state = false;
-
-    if (user != null && mounted) {
-      ref.read(currentUserProvider.notifier).state = user;
-      _navigateByRole(user);
-    } else if (mounted) {
+      if (user != null) {
+        ref.read(currentUserProvider.notifier).state = user;
+        ref.read(authSessionCheckedProvider.notifier).state = true;
+        _navigateByRole(user);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Email atau kata sandi tidak valid.'),
+            backgroundColor: AppColors.error,
+          ),
+        );
+      }
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Email atau password tidak ditemukan (demo)'),
-          backgroundColor: AppColors.error,
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor:
+              e.code == 'portal_mismatch' ? AppColors.warning : AppColors.error,
         ),
       );
+    } finally {
+      ref.read(authLoadingProvider.notifier).state = false;
     }
   }
 
@@ -68,6 +84,142 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         role: user.role,
       ),
     );
+  }
+
+  Future<void> _handleGoogleLogin() async {
+    if (ref.read(authLoadingProvider) || _isGoogleLoading) return;
+
+    setState(() => _isGoogleLoading = true);
+    ref.read(authLoadingProvider.notifier).state = true;
+    try {
+      final result =
+          await ref.read(authSessionControllerProvider).signInWithGoogle();
+      if (!mounted) return;
+      _navigateByRole(result.user);
+    } on GoogleAccountLinkingRequired catch (linkReq) {
+      if (!mounted) return;
+      await _showAccountLinkingDialog(linkReq);
+    } on GoogleAuthFailure catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: e.isCancelled ? AppColors.grey700 : AppColors.error,
+        ),
+      );
+    } on AuthFailure catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(e.message),
+          backgroundColor: AppColors.error,
+        ),
+      );
+    } finally {
+      ref.read(authLoadingProvider.notifier).state = false;
+      if (mounted) {
+        setState(() => _isGoogleLoading = false);
+      }
+    }
+  }
+
+  Future<void> _showAccountLinkingDialog(
+    GoogleAccountLinkingRequired request,
+  ) async {
+    final passwordController = TextEditingController();
+    final formKey = GlobalKey<FormState>();
+    bool isLinking = false;
+    String? errorText;
+
+    final linkedUser = await showDialog<UserModel>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogCtx) {
+        return StatefulBuilder(
+          builder: (ctx, setDialogState) {
+            return AlertDialog(
+              title: const Text('Tautkan Akun Google'),
+              content: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      request.message,
+                      style: Theme.of(context).textTheme.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: passwordController,
+                      obscureText: true,
+                      decoration: InputDecoration(
+                        labelText: 'Password akun ${request.email}',
+                        errorText: errorText,
+                      ),
+                      validator: (v) => (v == null || v.isEmpty)
+                          ? 'Password wajib diisi'
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: isLinking
+                      ? null
+                      : () async {
+                          await ref.read(googleAuthServiceProvider).signOut();
+                          if (dialogCtx.mounted) Navigator.pop(dialogCtx);
+                        },
+                  child: const Text('Batal'),
+                ),
+                ElevatedButton(
+                  onPressed: isLinking
+                      ? null
+                      : () async {
+                          if (!formKey.currentState!.validate()) return;
+                          setDialogState(() {
+                            isLinking = true;
+                            errorText = null;
+                          });
+                          try {
+                            final user = await ref
+                                .read(authSessionControllerProvider)
+                                .confirmGoogleAccountLinking(
+                                  idToken: request.idToken,
+                                  password: passwordController.text,
+                                );
+                            if (dialogCtx.mounted) {
+                              Navigator.pop(dialogCtx, user);
+                            }
+                          } on AuthFailure catch (e) {
+                            setDialogState(() {
+                              isLinking = false;
+                              errorText = e.message;
+                            });
+                          }
+                        },
+                  child: Text(isLinking ? 'Menautkan...' : 'Konfirmasi'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+
+    passwordController.dispose();
+
+    if (linkedUser != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Akun Google berhasil ditautkan ke akun VELOURA Anda.'),
+          backgroundColor: AppColors.primary,
+        ),
+      );
+      _navigateByRole(linkedUser);
+    }
   }
 
   @override
@@ -84,7 +236,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 const SizedBox(height: 48),
-                // Official VELOURA Brand Logo
                 const Center(
                   child: AppLogoWidget(size: 96),
                 ),
@@ -109,7 +260,9 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   prefixIcon: Icons.email_outlined,
                   keyboardType: TextInputType.emailAddress,
                   validator: (v) {
-                    if (v == null || v.trim().isEmpty) return 'Email wajib diisi';
+                    if (v == null || v.trim().isEmpty) {
+                      return 'Email wajib diisi';
+                    }
                     if (!v.contains('@')) return 'Format email tidak valid';
                     return null;
                   },
@@ -139,21 +292,15 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                 Align(
                   alignment: Alignment.centerRight,
                   child: TextButton(
-                    onPressed: () {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Fitur lupa password belum tersedia'),
-                        ),
-                      );
-                    },
+                    onPressed: () => context.push(AppRoutes.forgotPassword),
                     child: const Text('Lupa Password?'),
                   ),
                 ),
                 const SizedBox(height: 8),
                 PrimaryButton(
                   text: 'Masuk',
-                  isLoading: isLoading,
-                  onPressed: _handleLogin,
+                  isLoading: isLoading && !_isGoogleLoading,
+                  onPressed: isLoading ? null : _handleLogin,
                 ),
                 const SizedBox(height: 20),
                 Row(
@@ -170,7 +317,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                   ],
                 ),
                 const SizedBox(height: 20),
-                // Google login button
                 _SocialButton(
                   icon: Icons.g_mobiledata,
                   label: _isGoogleLoading
@@ -200,14 +346,16 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ),
                   ],
                 ),
-                // Jarak terpisah dengan bagian atasnya sesuai permintaan user
                 const SizedBox(height: 28),
                 Center(
                   child: InkWell(
                     onTap: () => context.push('/admin-login'),
                     borderRadius: BorderRadius.circular(8),
                     child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -219,69 +367,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                           const SizedBox(width: 5),
                           Text(
                             'Masuk Admin',
-                            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: AppColors.grey700,
-                                  decoration: TextDecoration.underline,
-                                  decorationColor: AppColors.grey500,
-                                ),
+                            style:
+                                Theme.of(context).textTheme.bodySmall?.copyWith(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                      color: AppColors.grey700,
+                                      decoration: TextDecoration.underline,
+                                      decorationColor: AppColors.grey500,
+                                    ),
                           ),
                         ],
                       ),
                     ),
-                  ),
-                ),
-                const SizedBox(height: 20),
-                // Demo mode selector
-                Container(
-                  padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: AppColors.lightPink,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.secondary.withValues(alpha: 0.3)),
-                  ),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          const Icon(Icons.science_outlined,
-                              color: AppColors.accent, size: 20),
-                          const SizedBox(width: 8),
-                          Text(
-                            'Mode Demo (Development Only)',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
-                                ?.copyWith(
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.accent,
-                                ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                      _DemoRoleButton(
-                        role: 'Customer',
-                        subtitle: 'Lihat dashboard pelanggan',
-                        icon: Icons.person_outline,
-                        onTap: () => _loginDemoRole(UserRole.customer),
-                      ),
-                      const SizedBox(height: 8),
-                      _DemoRoleButton(
-                        role: 'Admin',
-                        subtitle: 'Lihat dashboard admin toko',
-                        icon: Icons.store_outlined,
-                        onTap: () => _loginDemoRole(UserRole.admin),
-                      ),
-                      const SizedBox(height: 8),
-                      _DemoRoleButton(
-                        role: 'Super Admin',
-                        subtitle: 'Lihat dashboard super admin',
-                        icon: Icons.admin_panel_settings_outlined,
-                        onTap: () => _loginDemoRole(UserRole.superAdmin),
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(height: 32),
@@ -291,52 +388,6 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
         ),
       ),
     );
-  }
-
-  Future<void> _handleGoogleLogin() async {
-    if (ref.read(authLoadingProvider) || _isGoogleLoading) return;
-
-    setState(() => _isGoogleLoading = true);
-    ref.read(authLoadingProvider.notifier).state = true;
-    try {
-      final outcome =
-          await ref.read(googleAuthServiceProvider).signInWithGoogle();
-      if (!mounted) return;
-      ref.read(currentUserProvider.notifier).state = outcome.user;
-      if (outcome.syncNotice != null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(outcome.syncNotice!),
-            backgroundColor: AppColors.primary,
-          ),
-        );
-      }
-      _navigateByRole(outcome.user);
-    } on GoogleAuthFailure catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(e.message),
-          backgroundColor: e.isCancelled ? AppColors.grey700 : AppColors.error,
-        ),
-      );
-    } finally {
-      ref.read(authLoadingProvider.notifier).state = false;
-      if (mounted) {
-        setState(() => _isGoogleLoading = false);
-      }
-    }
-  }
-
-  Future<void> _loginDemoRole(String role) async {
-    ref.read(authLoadingProvider.notifier).state = true;
-    final repo = ref.read(authRepositoryProvider);
-    final user = await repo.loginAsRole(role);
-    ref.read(authLoadingProvider.notifier).state = false;
-    if (mounted) {
-      ref.read(currentUserProvider.notifier).state = user;
-      _navigateByRole(user);
-    }
   }
 }
 
@@ -374,62 +425,6 @@ class _SocialButton extends StatelessWidget {
         padding: const EdgeInsets.symmetric(vertical: 14),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-        ),
-      ),
-    );
-  }
-}
-
-class _DemoRoleButton extends StatelessWidget {
-  final String role;
-  final String subtitle;
-  final IconData icon;
-  final VoidCallback onTap;
-
-  const _DemoRoleButton({
-    required this.role,
-    required this.subtitle,
-    required this.icon,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.white,
-      borderRadius: BorderRadius.circular(12),
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(12),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-          child: Row(
-            children: [
-              Icon(icon, color: AppColors.primary, size: 22),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      role,
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                            fontWeight: FontWeight.w600,
-                          ),
-                    ),
-                    Text(
-                      subtitle,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            fontSize: 11,
-                          ),
-                    ),
-                  ],
-                ),
-              ),
-              const Icon(Icons.arrow_forward_ios,
-                  size: 14, color: AppColors.grey500),
-            ],
-          ),
         ),
       ),
     );

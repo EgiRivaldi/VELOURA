@@ -9,6 +9,11 @@ import '../../super_admin/providers/sa_order_provider.dart';
 final adminOrderFilterProvider = StateProvider<String>((ref) => 'all');
 
 final adminOrdersListProvider = FutureProvider<List<OrderModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user != null && user.isBackendSynced) {
+    // Isolasi data: akun admin nyata tidak menerima pesanan dummy
+    return [];
+  }
   final repo = ref.watch(orderRepositoryProvider);
   final filter = ref.watch(adminOrderFilterProvider);
 
@@ -83,6 +88,10 @@ class AdminDashboardStats {
 
 final adminIncomingPaymentsProvider =
     FutureProvider<List<OrderModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user != null && user.isBackendSynced) {
+    return [];
+  }
   final repo = ref.watch(orderRepositoryProvider);
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
@@ -97,6 +106,20 @@ final adminIncomingPaymentsProvider =
 
 final adminDashboardStatsProvider =
     FutureProvider<AdminDashboardStats>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user != null && user.isBackendSynced) {
+    return const AdminDashboardStats(
+      totalOrders: 0,
+      pesananBaru: 0,
+      menungguVerifikasi: 0,
+      diproses: 0,
+      siapDiambil: 0,
+      selesai: 0,
+      totalPenjualanTerverifikasi: 0,
+      jumlahTransaksiMasuk: 0,
+      uangMasukHariIni: 0,
+    );
+  }
   final repo = ref.watch(orderRepositoryProvider);
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();

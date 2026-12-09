@@ -24,10 +24,18 @@ Route::prefix('v1')->group(function () {
     Route::middleware('throttle:auth')->group(function () {
         Route::post('/auth/register', [AuthController::class, 'register']);
         Route::post('/auth/login', [AuthController::class, 'login']);
+        Route::post('/auth/firebase', [AuthController::class, 'firebaseLogin']);
+        Route::post('/auth/firebase/link', [AuthController::class, 'linkFirebaseAccount']);
+        Route::post('/auth/forgot-password', [AuthController::class, 'forgotPassword']);
+        Route::post('/auth/reset-password', [AuthController::class, 'resetPassword']);
+    });
+
+    Route::middleware(['auth:sanctum', 'active'])->group(function () {
+        Route::get('/auth/me', [AuthController::class, 'me']);
+        Route::put('/auth/profile', [AuthController::class, 'updateProfile']);
     });
 
     Route::middleware('auth:sanctum')->group(function () {
-        Route::get('/auth/me', [AuthController::class, 'me']);
         Route::post('/auth/logout', [AuthController::class, 'logout']);
     });
 
@@ -42,7 +50,7 @@ Route::prefix('v1')->group(function () {
     // ----------------------------------------------------------------------
     // 3. ROLE-BASED ACCESS CONTROL ENDPOINTS
     // ----------------------------------------------------------------------
-    Route::middleware(['auth:sanctum', 'role:admin,super_admin'])->prefix('admin')->group(function () {
+    Route::middleware(['auth:sanctum', 'active', 'role:admin,super_admin'])->prefix('admin')->group(function () {
         Route::get('/ping', function () {
             return response()->json([
                 'success' => true,
@@ -51,7 +59,7 @@ Route::prefix('v1')->group(function () {
         });
     });
 
-    Route::middleware(['auth:sanctum', 'role:super_admin'])->prefix('super-admin')->group(function () {
+    Route::middleware(['auth:sanctum', 'active', 'role:super_admin'])->prefix('super-admin')->group(function () {
         Route::get('/ping', function () {
             return response()->json([
                 'success' => true,

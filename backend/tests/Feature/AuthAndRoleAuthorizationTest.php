@@ -212,4 +212,150 @@ class AuthAndRoleAuthorizationTest extends TestCase
             ->assertStatus(429)
             ->assertJson(['success' => false]);
     }
+
+    public function test_duplicate_email_and_weak_password_registration_are_rejected(): void
+    {
+        User::create([
+            'full_name' => 'Existing User',
+            'email' => 'duplicate@veloura.test',
+            'password' => Hash::make('ValidPass123!'),
+            'role' => 'customer',
+            'is_active' => true,
+            'auth_provider' => 'manual',
+            'created_at' => now(),
+        ]);
+
+        $this->postJson('/api/v1/auth/register', [
+            'full_name' => 'Duplicate Attempt',
+            'email' => 'DUPLICATE@veloura.test',
+            'password' => 'ValidPass123!',
+            'password_confirmation' => 'ValidPass123!',
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['email']);
+
+        $this->postJson('/api/v1/auth/register', [
+            'full_name' => 'Weak Pass',
+            'email' => 'weakpass@veloura.test',
+            'password' => '1234',
+            'password_confirmation' => 'different',
+        ])->assertStatus(422)
+            ->assertJsonValidationErrors(['password']);
+    }
+
+    public function test_inactive_account_is_blocked_on_login_and_protected_routes(): void
+    {
+        $inactive = User::create([
+            'full_name' => 'Disabled User',
+            'email' => 'inactive@veloura.test',
+            'password' => Hash::make('ValidPass123!'),
+            'role' => 'customer',
+            'is_active' => false,
+            'auth_provider' => 'manual',
+            'created_at' => now(),
+        ]);
+
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'inactive@veloura.test',
+            'password' => 'ValidPass123!',
+        ])->assertStatus(403)
+            ->assertJson(['success' => false, 'code' => 'account_inactive']);
+
+        $token = $inactive->createToken('pre_deactivation', ['role:customer'])->plainTextToken;
+        $this->withToken($token)
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(403)
+            ->assertJson(['success' => false, 'code' => 'account_inactive']);
+    }
+
+    public function test_portal_scoped_login_separates_customer_and_admin_portals(): void
+    {
+        User::create([
+            'full_name' => 'Portal Customer',
+            'email' => 'portal.cust@veloura.test',
+            'password' => Hash::make('PortalPass123!'),
+            'role' => 'customer',
+            'is_active' => true,
+            'auth_provider' => 'manual',
+            'created_at' => now(),
+        ]);
+
+        User::create([
+            'full_name' => 'Portal Admin',
+            'email' => 'portal.admin@veloura.test',
+            'password' => Hash::make('PortalPass123!'),
+            'role' => 'admin',
+            'is_active' => true,
+            'auth_provider' => 'manual',
+            'created_at' => now(),
+        ]);
+
+        // Customer blocked on admin portal
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'portal.cust@veloura.test',
+            'password' => 'PortalPass123!',
+            'portal' => 'admin',
+        ])->assertStatus(403)
+            ->assertJson(['code' => 'portal_mismatch']);
+
+        // Admin blocked on customer portal
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'portal.admin@veloura.test',
+            'password' => 'PortalPass123!',
+            'portal' => 'customer',
+        ])->assertStatus(403)
+            ->assertJson(['code' => 'portal_mismatch']);
+
+        // Admin succeeds on admin portal
+        $this->postJson('/api/v1/auth/login', [
+            'email' => 'portal.admin@veloura.test',
+            'password' => 'PortalPass123!',
+            'portal' => 'admin',
+        ])->assertOk()
+            ->assertJsonPath('data.user.role', 'admin');
+    }
+
+    public function test_spa_stateful_session_login_me_and_logout_invalidates_session(): void
+    {
+        User::create([
+            'full_name' => 'SPA Cookie Customer',
+            'email' => 'spa.cookie@veloura.test',
+            'password' => Hash::make('SpaPass123!'),
+            'role' => 'customer',
+            'is_active' => true,
+            'auth_provider' => 'manual',
+            'created_at' => now(),
+        ]);
+
+        $headers = [
+            'Origin' => 'http://localhost:8080',
+            'Referer' => 'http://localhost:8080/',
+        ];
+
+        $this->withHeaders($headers)->get('/sanctum/csrf-cookie')->assertNoContent();
+
+        $login = $this->withHeaders($headers)->postJson('/api/v1/auth/login', [
+            'email' => 'spa.cookie@veloura.test',
+            'password' => 'SpaPass123!',
+            'portal' => 'customer',
+        ]);
+
+        $login->assertOk()
+            ->assertJsonPath('data.session_mode', 'cookie');
+        $this->assertArrayNotHasKey('token', $login->json('data'));
+
+        $this->withHeaders($headers)
+            ->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.user.email', 'spa.cookie@veloura.test');
+
+        $this->withHeaders($headers)
+            ->postJson('/api/v1/auth/logout')
+            ->assertOk();
+
+        app('auth')->forgetGuards();
+
+        $this->withHeaders($headers)
+            ->getJson('/api/v1/auth/me')
+            ->assertStatus(401);
+    }
 }

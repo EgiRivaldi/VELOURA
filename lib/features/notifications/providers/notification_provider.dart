@@ -11,60 +11,57 @@ final notificationRepositoryProvider =
 
 String resolveEffectiveUserId(UserModel? user, {String defaultRole = 'customer'}) {
   if (user != null) return user.id;
-  switch (defaultRole) {
-    case 'admin':
-      return 'usr_admin_01';
-    case 'super_admin':
-      return 'usr_sa_01';
-    default:
-      return 'usr_cust_01';
-  }
+  return '';
 }
 
 final userNotificationsProvider =
     FutureProvider<List<NotificationModel>>((ref) async {
-  final repo = ref.watch(notificationRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = resolveEffectiveUserId(user);
-  return repo.getNotificationsByUser(userId);
+  if (user == null || user.isBackendSynced) return [];
+  final repo = ref.watch(notificationRepositoryProvider);
+  return repo.getNotificationsByUser(user.id);
 });
 
 final unreadNotificationsCountProvider = FutureProvider<int>((ref) async {
-  final repo = ref.watch(notificationRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = resolveEffectiveUserId(user);
-  return repo.getUnreadCount(userId);
+  if (user == null || user.isBackendSynced) return 0;
+  final repo = ref.watch(notificationRepositoryProvider);
+  return repo.getUnreadCount(user.id);
 });
 
 // Provider khusus Admin Notifications
 final adminNotificationsProvider =
     FutureProvider<List<NotificationModel>>((ref) async {
-  final repo = ref.watch(notificationRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = user?.role == 'admin' ? user!.id : 'usr_admin_01';
+  if (user == null || user.isBackendSynced) return [];
+  final repo = ref.watch(notificationRepositoryProvider);
+  final userId = user.role == 'admin' ? user.id : 'usr_admin_01';
   return repo.getNotificationsByUser(userId);
 });
 
 final adminUnreadCountProvider = FutureProvider<int>((ref) async {
-  final repo = ref.watch(notificationRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = user?.role == 'admin' ? user!.id : 'usr_admin_01';
+  if (user == null || user.isBackendSynced) return 0;
+  final repo = ref.watch(notificationRepositoryProvider);
+  final userId = user.role == 'admin' ? user.id : 'usr_admin_01';
   return repo.getUnreadCount(userId);
 });
 
 // Provider khusus Super Admin Notifications
 final saNotificationsProvider =
     FutureProvider<List<NotificationModel>>((ref) async {
-  final repo = ref.watch(notificationRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = user?.role == 'super_admin' ? user!.id : 'usr_sa_01';
+  if (user == null || user.isBackendSynced) return [];
+  final repo = ref.watch(notificationRepositoryProvider);
+  final userId = user.role == 'super_admin' ? user.id : 'usr_sa_01';
   return repo.getNotificationsByUser(userId);
 });
 
 final saUnreadCountProvider = FutureProvider<int>((ref) async {
-  final repo = ref.watch(notificationRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = user?.role == 'super_admin' ? user!.id : 'usr_sa_01';
+  if (user == null || user.isBackendSynced) return 0;
+  final repo = ref.watch(notificationRepositoryProvider);
+  final userId = user.role == 'super_admin' ? user.id : 'usr_sa_01';
   return repo.getUnreadCount(userId);
 });
 

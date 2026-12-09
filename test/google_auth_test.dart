@@ -5,6 +5,7 @@ import 'package:go_router/go_router.dart';
 import 'package:twinslady_kedaton/core/router/app_router.dart';
 import 'package:twinslady_kedaton/core/theme/app_theme.dart';
 import 'package:twinslady_kedaton/data/models/user_model.dart';
+import 'package:twinslady_kedaton/data/repositories/auth_repository.dart';
 import 'package:twinslady_kedaton/features/auth/auth_provider.dart';
 import 'package:twinslady_kedaton/features/auth/google_auth_service.dart';
 import 'package:twinslady_kedaton/features/auth/login_screen.dart';
@@ -13,24 +14,14 @@ import 'package:twinslady_kedaton/features/auth/register_screen.dart';
 import 'package:twinslady_kedaton/features/auth/splash_screen.dart';
 
 class _FakeGoogleAuthService extends GoogleAuthService {
-  final Future<GoogleAuthOutcome> Function()? onSignIn;
-  UserModel? sessionUser;
+  final Future<GoogleIdTokenPayload> Function()? onAcquireToken;
   bool signedOutCalled = false;
 
-  _FakeGoogleAuthService({
-    this.onSignIn,
-    this.sessionUser,
-  });
+  _FakeGoogleAuthService({this.onAcquireToken});
 
   @override
-  UserModel? restoreCurrentSession() => sessionUser;
-
-  @override
-  Stream<UserModel?> authStateChanges() => const Stream<UserModel?>.empty();
-
-  @override
-  Future<GoogleAuthOutcome> signInWithGoogle() async {
-    if (onSignIn != null) return onSignIn!();
+  Future<GoogleIdTokenPayload> acquireGoogleIdToken() async {
+    if (onAcquireToken != null) return onAcquireToken!();
     throw const GoogleAuthFailure(
       code: 'popup-closed-by-user',
       message: 'Proses masuk dengan Google dibatalkan.',
@@ -41,30 +32,69 @@ class _FakeGoogleAuthService extends GoogleAuthService {
   @override
   Future<void> signOut() async {
     signedOutCalled = true;
-    sessionUser = null;
+  }
+}
+
+class _FakeBackendAuthRepository extends MockAuthRepository {
+  UserModel? backendSessionUser;
+  final Future<FirebaseBackendAuthResult> Function(String idToken)? onFirebaseLogin;
+  bool logoutCalled = false;
+
+  _FakeBackendAuthRepository({
+    this.backendSessionUser,
+    this.onFirebaseLogin,
+  });
+
+  @override
+  Future<UserModel?> getCurrentUser() async => backendSessionUser;
+
+  @override
+  Future<FirebaseBackendAuthResult> loginWithFirebaseIdToken(
+    String idToken,
+  ) async {
+    if (onFirebaseLogin != null) return onFirebaseLogin!(idToken);
+    throw const AuthFailure(
+      message: 'Token Google tidak valid.',
+      statusCode: 401,
+    );
+  }
+
+  @override
+  Future<void> logout() async {
+    logoutCalled = true;
+    backendSessionUser = null;
   }
 }
 
 void main() {
-  group('Real Google Authentication Integration Tests', () {
-    testWidgets('Google Login succeeds, sets customer session, and transitions to customer home', (tester) async {
-      const googleUser = UserModel(
-        id: 'fb_uid_12345',
+  group('Phase 2 Firebase -> Laravel Backend Google Auth Integration Tests', () {
+    testWidgets(
+        'Google Login exchanges Firebase ID token with backend and transitions to customer home',
+        (tester) async {
+      const syncedUser = UserModel(
+        id: '42',
         name: 'Putri Veloura',
         email: 'putri@gmail.com',
         role: UserRole.customer,
         authProvider: 'google',
         firebaseUid: 'uid_12345',
-        isBackendSynced: false,
+        isBackendSynced: true,
       );
 
-      final fakeService = _FakeGoogleAuthService(
-        onSignIn: () async => const GoogleAuthOutcome(
-          user: googleUser,
-          isNewUser: false,
-          backendSynced: false,
-          syncNotice: 'Autentikasi Google berhasil. Sinkronisasi ke database Laravel belum aktif.',
+      final fakeGoogle = _FakeGoogleAuthService(
+        onAcquireToken: () async => const GoogleIdTokenPayload(
+          idToken: 'signed.firebase.idtoken',
+          isNewFirebaseUser: false,
         ),
+      );
+      final fakeRepo = _FakeBackendAuthRepository(
+        onFirebaseLogin: (token) async {
+          expect(token, 'signed.firebase.idtoken');
+          return const FirebaseBackendAuthResult(
+            user: syncedUser,
+            isNewUser: false,
+          );
+        },
       );
 
       final router = GoRouter(
@@ -89,7 +119,8 @@ void main() {
 
       final container = ProviderContainer(
         overrides: [
-          googleAuthServiceProvider.overrideWithValue(fakeService),
+          googleAuthServiceProvider.overrideWithValue(fakeGoogle),
+          authRepositoryProvider.overrideWithValue(fakeRepo),
         ],
       );
       addTearDown(container.dispose);
@@ -112,27 +143,26 @@ void main() {
 
       final user = container.read(currentUserProvider);
       expect(user, isNotNull);
-      expect(user!.firebaseUid, 'uid_12345');
+      expect(user!.id, '42');
+      expect(user.firebaseUid, 'uid_12345');
+      expect(user.isBackendSynced, isTrue);
       expect(user.role, UserRole.customer);
-      expect(user.isGoogleUser, isTrue);
 
       await tester.pump(const Duration(milliseconds: 1600));
       await tester.pumpAndSettle();
       expect(find.text('CUSTOMER_DASHBOARD'), findsOneWidget);
     });
 
-    testWidgets('Google Login handles user cancellation without falling back to mock user', (tester) async {
-      final fakeService = _FakeGoogleAuthService(
-        onSignIn: () async => throw const GoogleAuthFailure(
-          code: 'popup-closed-by-user',
-          message: 'Proses masuk dengan Google dibatalkan.',
-          isCancelled: true,
-        ),
-      );
+    testWidgets(
+        'Google Login handles user cancellation without falling back to mock user',
+        (tester) async {
+      final fakeGoogle = _FakeGoogleAuthService();
+      final fakeRepo = _FakeBackendAuthRepository();
 
       final container = ProviderContainer(
         overrides: [
-          googleAuthServiceProvider.overrideWithValue(fakeService),
+          googleAuthServiceProvider.overrideWithValue(fakeGoogle),
+          authRepositoryProvider.overrideWithValue(fakeRepo),
         ],
       );
       addTearDown(container.dispose);
@@ -157,22 +187,29 @@ void main() {
       expect(container.read(authLoadingProvider), isFalse);
     });
 
-    testWidgets('Google Register creates customer session and navigates to customer home', (tester) async {
+    testWidgets(
+        'Google Register verifies ID token with backend and navigates to customer home',
+        (tester) async {
       const newGoogleUser = UserModel(
-        id: 'fb_uid_999',
+        id: '99',
         name: 'Sari Baru',
         email: 'sari@gmail.com',
         role: UserRole.customer,
         authProvider: 'google',
         firebaseUid: 'uid_999',
-        isBackendSynced: false,
+        isBackendSynced: true,
       );
 
-      final fakeService = _FakeGoogleAuthService(
-        onSignIn: () async => const GoogleAuthOutcome(
+      final fakeGoogle = _FakeGoogleAuthService(
+        onAcquireToken: () async => const GoogleIdTokenPayload(
+          idToken: 'signed.firebase.regtoken',
+          isNewFirebaseUser: true,
+        ),
+      );
+      final fakeRepo = _FakeBackendAuthRepository(
+        onFirebaseLogin: (_) async => const FirebaseBackendAuthResult(
           user: newGoogleUser,
           isNewUser: true,
-          backendSynced: false,
         ),
       );
 
@@ -199,7 +236,8 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            googleAuthServiceProvider.overrideWithValue(fakeService),
+            googleAuthServiceProvider.overrideWithValue(fakeGoogle),
+            authRepositoryProvider.overrideWithValue(fakeRepo),
           ],
           child: MaterialApp.router(
             theme: AppTheme.lightTheme,
@@ -218,17 +256,22 @@ void main() {
       expect(find.text('CUSTOMER_HOME_REG'), findsOneWidget);
     });
 
-    testWidgets('SplashScreen restores existing Firebase Google session directly to customer home', (tester) async {
+    testWidgets(
+        'SplashScreen restores session via Laravel backend /auth/me directly to customer home',
+        (tester) async {
       const restoredUser = UserModel(
-        id: 'fb_uid_restored',
+        id: '55',
         name: 'Rina Restored',
         email: 'rina@gmail.com',
         role: UserRole.customer,
         authProvider: 'google',
         firebaseUid: 'uid_restored',
+        isBackendSynced: true,
       );
 
-      final fakeService = _FakeGoogleAuthService(sessionUser: restoredUser);
+      final fakeRepo = _FakeBackendAuthRepository(
+        backendSessionUser: restoredUser,
+      );
 
       final router = GoRouter(
         initialLocation: AppRoutes.splash,
@@ -251,7 +294,7 @@ void main() {
       await tester.pumpWidget(
         ProviderScope(
           overrides: [
-            googleAuthServiceProvider.overrideWithValue(fakeService),
+            authRepositoryProvider.overrideWithValue(fakeRepo),
           ],
           child: MaterialApp.router(
             theme: AppTheme.lightTheme,
@@ -266,19 +309,26 @@ void main() {
       expect(find.text('RESTORED_CUSTOMER'), findsOneWidget);
     });
 
-    test('AuthSessionController.logout signs out from Firebase and clears currentUserProvider', () async {
+    test(
+        'AuthSessionController.logout revokes backend session, signs out Firebase, and clears user',
+        () async {
       const activeUser = UserModel(
-        id: 'fb_uid_out',
+        id: '77',
         name: 'User Logout',
         email: 'logout@gmail.com',
         role: UserRole.customer,
         authProvider: 'google',
         firebaseUid: 'uid_out',
+        isBackendSynced: true,
       );
-      final fakeService = _FakeGoogleAuthService(sessionUser: activeUser);
+      final fakeGoogle = _FakeGoogleAuthService();
+      final fakeRepo = _FakeBackendAuthRepository(
+        backendSessionUser: activeUser,
+      );
       final container = ProviderContainer(
         overrides: [
-          googleAuthServiceProvider.overrideWithValue(fakeService),
+          googleAuthServiceProvider.overrideWithValue(fakeGoogle),
+          authRepositoryProvider.overrideWithValue(fakeRepo),
         ],
       );
       addTearDown(container.dispose);
@@ -286,7 +336,8 @@ void main() {
       container.read(currentUserProvider.notifier).state = activeUser;
       await container.read(authSessionControllerProvider).logout();
 
-      expect(fakeService.signedOutCalled, isTrue);
+      expect(fakeRepo.logoutCalled, isTrue);
+      expect(fakeGoogle.signedOutCalled, isTrue);
       expect(container.read(currentUserProvider), isNull);
     });
   });

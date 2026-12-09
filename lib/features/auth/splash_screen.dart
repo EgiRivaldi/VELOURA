@@ -39,13 +39,14 @@ class _SplashScreenState extends ConsumerState<SplashScreen>
     _navTimer = Timer(const Duration(milliseconds: 3200), _goToNext);
   }
 
-  void _goToNext() {
+  Future<void> _goToNext() async {
     if (_hasNavigated || !mounted) return;
     _hasNavigated = true;
     _navTimer?.cancel();
 
     final restoredUser =
-        ref.read(authSessionControllerProvider).restoreSessionIfAvailable();
+        await ref.read(authSessionControllerProvider).restoreSession();
+    if (!mounted) return;
     if (restoredUser != null) {
       context.go(targetRouteForRole(restoredUser.role));
       return;

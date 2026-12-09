@@ -1,14 +1,19 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:twinslady_kedaton/core/constants/app_constants.dart';
+import 'package:twinslady_kedaton/data/repositories/auth_repository.dart';
+import 'package:twinslady_kedaton/features/auth/auth_provider.dart';
 import 'package:twinslady_kedaton/main.dart';
 
 void main() {
   testWidgets('App renders splash screen with brand title smoke test',
       (WidgetTester tester) async {
     await tester.pumpWidget(
-      const ProviderScope(
-        child: VelouraApp(),
+      ProviderScope(
+        overrides: [
+          authRepositoryProvider.overrideWithValue(MockAuthRepository()),
+        ],
+        child: const VelouraApp(),
       ),
     );
 
@@ -24,7 +29,8 @@ void main() {
     await tester.pump(const Duration(seconds: 4));
     await tester.pumpAndSettle();
 
-    // Verify navigation landed on Login screen
+    // Verify navigation landed on Login screen without Mode Demo panel
     expect(find.text('Selamat Datang'), findsOneWidget);
+    expect(find.text('Mode Demo (Development Only)'), findsNothing);
   });
 }

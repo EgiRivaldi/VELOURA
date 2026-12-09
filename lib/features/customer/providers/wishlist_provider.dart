@@ -1,12 +1,15 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/product_model.dart';
+import '../../auth/auth_provider.dart';
 import 'product_provider.dart';
 
 class WishlistNotifier extends StateNotifier<List<ProductModel>> {
   final Ref _ref;
 
-  WishlistNotifier(this._ref) : super([]) {
-    _initDemoWishlist();
+  WishlistNotifier(this._ref, {bool seedDemo = false}) : super([]) {
+    if (seedDemo) {
+      _initDemoWishlist();
+    }
   }
 
   Future<void> _initDemoWishlist() async {
@@ -42,7 +45,10 @@ class WishlistNotifier extends StateNotifier<List<ProductModel>> {
 
 final wishlistProvider =
     StateNotifierProvider<WishlistNotifier, List<ProductModel>>((ref) {
-  return WishlistNotifier(ref);
+  final user = ref.watch(currentUserProvider);
+  // Isolasi data: pengguna nyata mulai dengan wishlist kosong hingga API wishlist tersedia
+  final useDemoFixture = user != null && !user.isBackendSynced;
+  return WishlistNotifier(ref, seedDemo: useDemoFixture);
 });
 
 final isInWishlistProvider =

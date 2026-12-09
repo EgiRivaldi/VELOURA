@@ -24,9 +24,12 @@ class User extends Authenticatable
         'full_name',
         'username',
         'email',
+        'email_verified_at',
         'phone_number',
         'password',
+        'remember_token',
         'role',
+        'is_active',
         'profile_photo',
         'auth_provider',
         'provider_uid',
@@ -45,6 +48,7 @@ class User extends Authenticatable
      */
     protected $hidden = [
         'password',
+        'remember_token',
     ];
 
     /**
@@ -53,8 +57,15 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $casts = [
+        'is_active' => 'boolean',
+        'email_verified_at' => 'datetime',
         'created_at' => 'datetime',
     ];
+
+    public function getFirebaseUidAttribute(): ?string
+    {
+        return $this->provider_uid;
+    }
 
     public function isCustomer(): bool
     {
@@ -74,8 +85,9 @@ class User extends Authenticatable
     public function hasRole(string|array $roles): bool
     {
         if (is_array($roles)) {
-            return in_array($this->role, $roles);
+            return in_array($this->role, $roles, true);
         }
+
         return $this->role === $roles;
     }
 }

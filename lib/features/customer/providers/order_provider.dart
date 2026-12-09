@@ -26,7 +26,11 @@ final selectedOrderStatusFilterProvider =
 final customerOrdersProvider = FutureProvider<List<OrderModel>>((ref) async {
   final repo = ref.watch(orderRepositoryProvider);
   final user = ref.watch(currentUserProvider);
-  final userId = user?.id ?? 'usr_cust_01';
+  if (user == null || user.isBackendSynced) {
+    // Isolasi data: pengguna nyata tidak menerima riwayat pesanan dummy
+    return [];
+  }
+  final userId = user.id;
   final filter = ref.watch(selectedOrderStatusFilterProvider);
 
   // Periksa kedaluwarsa sebelum merender
@@ -69,16 +73,26 @@ class CheckoutNotifier extends StateNotifier<AsyncValue<OrderModel?>> {
     state = const AsyncValue.loading();
     try {
       final user = _ref.read(currentUserProvider);
-      final userId = user?.id ?? 'usr_cust_01';
+      if (user == null) {
+        throw StateError(
+          'Silakan masuk terlebih dahulu untuk melanjutkan checkout.',
+        );
+      }
+      if (user.isBackendSynced) {
+        throw StateError(
+          'Integrasi checkout backend belum aktif pada fase ini. Transaksi nyata tidak diproses melalui repository mock.',
+        );
+      }
+      final userId = user.id;
 
       final createdOrder = await _orderRepo.createOrder(
         idUser: userId,
         customerName: customerName.trim().isNotEmpty
             ? customerName
-            : (user?.name ?? 'Customer VELOURA'),
+            : user.name,
         customerPhone: customerPhone.trim().isNotEmpty
             ? customerPhone
-            : (user?.phone ?? '08123456789'),
+            : (user.phone ?? ''),
         cartItems: cartItems,
         paymentMethod: paymentMethod,
         idPaymentMethod: idPaymentMethod,
@@ -144,7 +158,8 @@ class OrderActionNotifier extends StateNotifier<AsyncValue<void>> {
     state = const AsyncValue.loading();
     try {
       final user = _ref.read(currentUserProvider);
-      final userId = user?.id ?? 'usr_cust_01';
+      if (user == null || user.isBackendSynced) return false;
+      final userId = user.id;
       await _orderRepo.cancelOrder(idOrder, userId: userId);
       _ref.invalidate(orderDetailProvider(idOrder));
       _ref.invalidate(customerOrdersProvider);

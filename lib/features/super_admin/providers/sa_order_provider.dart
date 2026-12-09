@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../data/models/order_model.dart';
+import '../../auth/auth_provider.dart';
 import '../../customer/providers/order_provider.dart';
 
 class SADashboardStats {
@@ -35,6 +36,18 @@ class SADashboardStats {
 }
 
 final saDashboardStatsProvider = FutureProvider<SADashboardStats>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user != null && user.isBackendSynced) {
+    // Isolasi data: Super Admin nyata tidak menerima statistik transaksi dummy
+    return const SADashboardStats(
+      totalPesanan: 0,
+      pembayaranBerhasil: 0,
+      menungguVerifikasi: 0,
+      siapDiambil: 0,
+      pesananSelesai: 0,
+      totalNominalTerverifikasi: 0,
+    );
+  }
   final repo = ref.watch(orderRepositoryProvider);
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
@@ -73,6 +86,10 @@ final saDashboardStatsProvider = FutureProvider<SADashboardStats>((ref) async {
 final saPaymentsFilterProvider = StateProvider<String>((ref) => 'all');
 
 final saPaymentsListProvider = FutureProvider<List<OrderModel>>((ref) async {
+  final user = ref.watch(currentUserProvider);
+  if (user != null && user.isBackendSynced) {
+    return [];
+  }
   final repo = ref.watch(orderRepositoryProvider);
   await repo.checkAndExpireOrders();
   final all = await repo.getAllOrders();
